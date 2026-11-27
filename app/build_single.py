@@ -1,99 +1,58 @@
-"""Build a single self-contained index.html (for Hostinger or any static host).
+"""Build one self-contained HTML file for Hostinger (or any static host).
 
-Inlines style.css, templates.js, app.js and embeds logo/signature/icons as data URIs.
-The docx/jspdf/html2canvas libraries stay on CDN (they need internet anyway).
+Takes index.html and inlines style.css, templates.js, clients.js and app.js, and embeds every
+local image (logos, signature, cover photos, icons) and the app manifest as data URIs. The
+docx and Supabase libraries stay on their CDN, as in index.html (they need internet anyway).
 
-Usage:  python build_single.py       ->  ../hostinger/index.html
+Usage:  python build_single.py   ->  ../hostinger/index.html   (upload that one file)
 """
 import base64, json, pathlib, re
 
 APP = pathlib.Path(__file__).parent
 OUT_DIR = APP.parent / "hostinger"
-OUT_DIR.mkdir(exist_ok=True)
 
-def b64(name, mime="image/png"):
-    return f"data:{mime};base64," + base64.b64encode((APP / name).read_bytes()).decode()
+MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+def data_uri(name):
+    return f"data:{MIME[pathlib.Path(name).suffix]};base64," + base64.b64encode((APP / name).read_bytes()).decode()
 
-logo = b64("logo.png")
-signature = b64("signature.png")
-icon192 = b64("icon-192.png")
-icon512 = b64("icon-512.png")
+def read(name):
+    return (APP / name).read_text(encoding="utf-8")
 
-css = (APP / "style.css").read_text(encoding="utf-8")
-templates_js = (APP / "templates.js").read_text(encoding="utf-8")
-app_js = (APP / "app.js").read_text(encoding="utf-8")
+def inline_script(name):
+    js = read(name)
+    if "</script" in js.lower():
+        raise SystemExit(f"{name} contains '</script', which would end the inline script early")
+    return f"<script>\n{js}\n</script>"
 
-# ---- rewire asset references in app.js ----
-app_js = app_js.replace('fetch("logo.png")', "fetch(ASSETS.logo)")
-app_js = app_js.replace('fetch("signature.png")', "fetch(ASSETS.signature)")
-app_js = app_js.replace('sig.src = "signature.png";', "sig.src = ASSETS.signature;")
-# these occur inside template literals, so ${...} interpolation is valid
-app_js = app_js.replace('src="logo.png"', 'src="${ASSETS.logo}"')
-app_js = app_js.replace('src="signature.png"', 'src="${ASSETS.signature}"')
+html = read("index.html")
 
-leftover = [m for m in re.findall(r'(?:logo|signature)\.png', app_js + templates_js)]
-if leftover:
-    raise SystemExit(f"Unhandled asset references remain: {leftover}")
+# ---- styles and scripts inline (a ?v=N cache-buster on the src/href is dropped) ----
+html, n = re.subn(r'<link rel="stylesheet" href="style\.css[^"]*">', lambda m: f"<style>\n{read('style.css')}\n</style>", html)
+if n != 1:
+    raise SystemExit(f"expected one style.css link in index.html, found {n}")
+for name in ("templates.js", "clients.js", "app.js"):
+    html, n = re.subn(rf'<script src="{re.escape(name)}[^"]*"></script>', lambda m, name=name: inline_script(name), html)
+    if n != 1:
+        raise SystemExit(f"expected one <script src=\"{name}\"> in index.html, found {n}")
 
-manifest = {
-    "name": "AirSafe Reports",
-    "short_name": "AirSafe",
-    "description": "Create, review and email AirSafe asbestos clearance certificates and inspection records.",
-    "start_url": "./",
-    "scope": "./",
-    "display": "standalone",
-    "orientation": "any",
-    "background_color": "#f2f5f9",
-    "theme_color": "#1b1b6f",
-    "icons": [
-        {"src": icon192, "sizes": "192x192", "type": "image/png", "purpose": "any"},
-        {"src": icon512, "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    ],
-}
+# ---- the manifest, with its icons embedded ----
+manifest = json.loads(read("manifest.webmanifest"))
+for icon in manifest.get("icons", []):
+    icon["src"] = data_uri(icon["src"])
 manifest_uri = "data:application/manifest+json," + json.dumps(manifest).replace("#", "%23")
+html = html.replace('href="manifest.webmanifest"', f"href='{manifest_uri}'")
 
-# ---- body markup: reuse the dev index.html body, minus its script tags ----
-src_html = (APP / "index.html").read_text(encoding="utf-8")
-body = re.search(r"<body>(.*)</body>", src_html, re.S).group(1)
-body = re.sub(r'<script src="templates\.js[^"]*"></script>\s*', "", body)
-body = re.sub(r'<script src="app\.js[^"]*"></script>\s*', "", body)
-body = body.replace('src="logo.png"', f'src="{logo}"')
+# ---- every quoted reference to a local image becomes its data URI ----
+# Longest names first, so "header-logo.png" is replaced before "logo.png" could match inside it.
+for name in sorted((p.name for p in APP.iterdir() if p.suffix in MIME), key=len, reverse=True):
+    uri = data_uri(name)
+    html = re.sub(rf'(["\']){re.escape(name)}(?=["\'])', lambda m: m.group(1) + uri, html)
 
-html = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#1b1b6f">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="AirSafe">
-<title>AirSafe Reports</title>
-<link rel="manifest" href='{manifest_uri}'>
-<link rel="icon" href="{icon192}">
-<link rel="apple-touch-icon" href="{icon192}">
-<style>
-{css}
-</style>
-<script src="https://cdn.jsdelivr.net/npm/docx@9/dist/index.iife.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-</head>
-<body>
-{body}
-<script>
-const ASSETS = {{
-  logo: "{logo}",
-  signature: "{signature}"
-}};
-{templates_js}
-{app_js}
-</script>
-</body>
-</html>
-"""
+leftover = re.findall(r'["\'][\w.-]+\.(?:png|jpe?g|webmanifest|css|js)(?:\?[^"\']*)?["\']', html)
+if leftover:
+    raise SystemExit(f"Unhandled local file references remain: {sorted(set(leftover))}")
 
+OUT_DIR.mkdir(exist_ok=True)
 out = OUT_DIR / "index.html"
 out.write_text(html, encoding="utf-8")
 print(f"Wrote {out}  ({out.stat().st_size / 1024:.0f} KB)")

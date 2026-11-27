@@ -552,7 +552,7 @@ input:focus, select:focus, textarea:focus {
   margin-bottom: 14px;
 }
 .page-head img { height: 36px; }
-.review-doc[data-tpl="classA"] .page-head img { height: 28px; width: auto; flex: none; object-fit: contain; aspect-ratio: 270 / 175; }
+.review-doc[data-tpl="classA"] .page-head img { height: 28px; width: auto; flex: none; object-fit: contain; aspect-ratio: 484 / 323; }
 .head-report { font-size: 8pt; font-weight: 700; color: var(--navy); }
 
 .page-foot {
@@ -741,6 +741,9 @@ input:focus, select:focus, textarea:focus {
 .body-content.justified-photos .r-photo-entry.r-in { padding: 8px 10px; }
 .review-doc p.r-in { padding-top: 12px; padding-bottom: 12px; }
 .review-doc .r-attach-entry.r-in { padding-top: 6px; padding-bottom: 6px; }
+/* A page of an attached PDF: one per report page, never split */
+.review-doc .r-pdf-page { text-align: center; margin: 6px 0; break-inside: avoid; }
+.review-doc .r-pdf-page img { height: auto; border: 1px solid var(--line); }
 .review-doc .r-photo-img-wrap {
   flex: 0 0 45%;
   max-width: 45%;
@@ -936,8 +939,9 @@ input:focus, select:focus, textarea:focus {
 .review-doc[data-tpl="classA"] p { margin: 0 0 16.67px; }
 .review-doc[data-tpl="classA"] p.r-blank { margin: 0 0 10px; height: 13.8px; }
 .review-doc[data-tpl="classA"] .r-empty { visibility: hidden; }
-.review-doc[data-tpl="classA"] .r-sigtext p, .review-doc[data-tpl="classA"] .r-sigtext p.r-blank { margin: 0 0 10px; }
-.review-doc[data-tpl="classA"] .r-sigrow { margin: 0 0 29.8px; }
+/* compact sign-off, so both assessor blocks fit on the page under 7.0 */
+.review-doc[data-tpl="classA"] .r-sigtext p, .review-doc[data-tpl="classA"] .r-sigtext p.r-blank { margin: 0; }
+.review-doc[data-tpl="classA"] .r-sigrow { margin: 0 0 8px; }
 
 .review-doc[data-tpl="classA"] h3.r-boxhead { font-size: 12px; margin: 0; padding: 4px 6.67px; border: 1px solid #9aa7b5; line-height: 1.15; }
 .review-doc[data-tpl="classA"] .r-boxed { border: 1px solid #9aa7b5; border-top: 0; padding: 9.33px; margin: 0 0 29.8px; }
@@ -974,11 +978,12 @@ input:focus, select:focus, textarea:focus {
 .review-doc[data-tpl="classA"] .cover-photo-meta { font-size: 13.33px; }
 
 /* Appendix photos: one under another, centred, 400px wide, caption below (as Word) */
-.review-doc[data-tpl="classA"] .r-photo-entry { display: block; text-align: center; margin: 0; }
+/* picture on the left (1.5pt black line), its note on the right; sized so three fit a page */
+.review-doc[data-tpl="classA"] .r-photo-entry { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 16px; }
 .review-doc[data-tpl="classA"] .r-photo-entry.r-in { padding: 0 11.33px; }
-.review-doc[data-tpl="classA"] .r-photo-img-wrap { flex: none; max-width: none; padding: 21.3px 0 12px; }
-.review-doc[data-tpl="classA"] .r-photo-img-wrap img { width: auto; max-width: 400px; height: auto; max-height: none; border: 0; border-radius: 0; object-fit: fill; }
-.review-doc[data-tpl="classA"] .r-photo-comment { padding-bottom: 24px; text-align: center; }
+.review-doc[data-tpl="classA"] .r-photo-img-wrap { flex: 0 0 50%; max-width: 50%; padding: 0; }
+.review-doc[data-tpl="classA"] .r-photo-img-wrap img { display: block; width: auto; max-width: 100%; height: auto; max-height: 230px; border: 2px solid #000; /* 1.5pt */ border-radius: 0; object-fit: fill; }
+.review-doc[data-tpl="classA"] .r-photo-comment { flex: 1; padding: 0; font-size: inherit; line-height: inherit; text-align: justify; }
 
 /* Class B cover: the supplied page-sized image (photo on top, blue band below) is the whole
    page background; the dynamic fields sit over the band, the footer line at the bottom. */
@@ -1040,13 +1045,23 @@ input:focus, select:focus, textarea:focus {
 .review-doc[data-tpl="classA"] .head-report { color: #000; }
 .review-doc[data-tpl="classA"] .body-page .page-foot { color: #000; border-top-color: #88b6e0; }
 .review-doc[data-tpl="classA"] .ca-bar { background: #88b6e0; color: #fff; font-weight: 700; font-size: 16px; padding: 5.33px 6.67px; line-height: 1.15; }
-.review-doc[data-tpl="classA"] .ca-gap { height: 8px; }
-.review-doc[data-tpl="classA"] .ca-gap2 { height: 16px; }
+/* 6.5pt between boxes; 12pt before a section that follows on the same page */
+.review-doc[data-tpl="classA"] .ca-gap { height: 8.67px; }
+.review-doc[data-tpl="classA"] .ca-gap3 { height: 16px; }
 .review-doc[data-tpl="classA"] .ca-row { box-sizing: border-box; border-left: 1px solid #88b6e0; border-right: 1px solid #88b6e0; color: #000; }
 .review-doc[data-tpl="classA"] .ca-row.g-n { display: grid; grid-template-columns: var(--c1) var(--c2) 1fr; }
 .review-doc[data-tpl="classA"] .ca-row.g-s { display: grid; grid-template-columns: var(--c1) var(--s2) var(--s3) 1fr; }
 .review-doc[data-tpl="classA"] .ca-row.g-n > *, .review-doc[data-tpl="classA"] .ca-row.g-s > * { padding: 4px 6.67px; min-width: 0; }
-.review-doc[data-tpl="classA"] .ca-row.ca-p { padding: 4px 6.67px; }
+/* Paragraphs: justified, 9pt clear of the box sides, 6pt below a title bar or page top.
+   Bullets hang 0.5cm in, 3pt apart, starting 3pt under the line that introduces them. */
+.review-doc[data-tpl="classA"] .ca-row.ca-p { padding: 4px 12px; }
+.review-doc[data-tpl="classA"] .ca-p p { text-align: justify; white-space: normal; }
+.review-doc[data-tpl="classA"] .ca-p.p-tight { padding-bottom: 0; }
+.review-doc[data-tpl="classA"] .ca-p.p-tight p { margin-bottom: 4px; }
+.review-doc[data-tpl="classA"] .ca-p.p-bul { padding-top: 0; }
+.review-doc[data-tpl="classA"] .ca-p.p-first, .review-doc[data-tpl="classA"] .ca-p.ca-top { padding-top: 8px; }
+.review-doc[data-tpl="classA"] .ca-p p.r-bullet { margin-left: 18.9px; padding-left: 18.9px; text-indent: -18.9px; }
+.review-doc[data-tpl="classA"] .ca-p .r-bl { display: inline-block; width: 18.9px; text-indent: 0; }
 .review-doc[data-tpl="classA"] .ca-nr, .review-doc[data-tpl="classA"] .ca-tr, .review-doc[data-tpl="classA"] .ca-th { border-top: 1px solid #c9ddf2; }
 .review-doc[data-tpl="classA"] .ca-date .c-ld { grid-column: 1 / 3; }
 .review-doc[data-tpl="classA"] .ca-date .c-rv { grid-column: 3; }
@@ -1058,7 +1073,7 @@ input:focus, select:focus, textarea:focus {
 .review-doc[data-tpl="classA"] .ca-nr .c-val p, .review-doc[data-tpl="classA"] .ca-nr .c-val { margin: 0; }
 .review-doc[data-tpl="classA"] .ca-row.ca-top { border-top: 1px solid #88b6e0; }
 .review-doc[data-tpl="classA"] .ca-row.ca-bottom { border-bottom: 1px solid #88b6e0; }
-.review-doc[data-tpl="classA"] .ca-sigh { color: #000; font-size: 14.67px; margin: 16px 0 8px; }
+.review-doc[data-tpl="classA"] .ca-sigh { color: #000; font-size: 14.67px; margin: 12px 0 4px; }
 .review-doc[data-tpl="classA"] .r-photo-comment b, .review-doc[data-tpl="classA"] .r-attach-entry b { color: #000; }
 .review-doc[data-tpl="classA"] .ca-app { color: #000; font-size: 26.67px; font-weight: 700; line-height: 1.15; margin: 0 0 16px; }
 .review-doc[data-tpl="classA"] .ca-app b { display: block; font-weight: 700; }

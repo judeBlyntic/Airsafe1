@@ -956,7 +956,7 @@ function renderBlock(b) {
     row.appendChild(field);
     const sig = document.createElement("img");
     sig.className = "sig-edit-img";
-    sig.src = "signature.png";
+    sig.src = "signature-v2.png";
     sig.alt = "Assessor signature";
     sig.title = "Signature (included automatically in the report)";
     row.appendChild(sig);
@@ -1305,7 +1305,7 @@ function drawAttachList(list, secId) {
     nm.textContent = a.name;
     const sz = document.createElement("span");
     sz.className = "attach-size";
-    sz.textContent = fmtBytes(a.size);
+    sz.textContent = fmtBytes(a.size) + (a.pages && a.pages.length ? ` · ${a.pages.length} page${a.pages.length === 1 ? "" : "s"} in report` : "");
     head.appendChild(nm);
     head.appendChild(sz);
 
@@ -1361,6 +1361,45 @@ function readFileAsDataURL(file) {
   });
 }
 
+/* PDFs are rendered to page images when attached, so the pages themselves
+   appear in the report (Review, PDF and Word) instead of a "see separate file" line. */
+const MAX_PDF_PAGES = 10;
+// Pinned to a release patched for CVE-2024-4367 (script execution from a crafted PDF font).
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+let pdfjsReady = null;
+function loadPdfJs() {
+  if (!pdfjsReady) {
+    pdfjsReady = import(PDFJS + "pdf.min.mjs").then(lib => {
+      lib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+      return lib;
+    }, () => {
+      pdfjsReady = null;
+      throw new Error("could not load the PDF reader — check your internet connection");
+    });
+  }
+  return pdfjsReady;
+}
+async function renderPdfPages(file) {
+  const lib = await loadPdfJs();
+  const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+  const pages = [], pageSizes = [];
+  for (let n = 1; n <= Math.min(pdf.numPages, MAX_PDF_PAGES); n++) {
+    const page = await pdf.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 1240 / base.width });   // ~150dpi across A4
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    pages.push(canvas.toDataURL("image/jpeg", 0.82));
+    pageSizes.push([canvas.width, canvas.height]);
+  }
+  return { pages, pageSizes, pageCount: pdf.numPages };
+}
+
 fileInput.addEventListener("change", async () => {
   const files = Array.from(fileInput.files || []);
   fileInput.value = "";
@@ -1378,7 +1417,14 @@ fileInput.addEventListener("change", async () => {
       const data = kind === "image"
         ? await compressImage(file, 1400, 0.82)
         : await readFileAsDataURL(file);
-      report.attachments[secId].push({ name: file.name, kind, size: file.size, data, comment: "" });
+      const item = { name: file.name, kind, size: file.size, data, comment: "" };
+      if (kind === "pdf") {
+        Object.assign(item, await renderPdfPages(file));
+        if (item.pageCount > MAX_PDF_PAGES) {
+          alert(`${file.name} has ${item.pageCount} pages. Only the first ${MAX_PDF_PAGES} are loaded into the report.`);
+        }
+      }
+      report.attachments[secId].push(item);
     } catch (e) {
       alert("Could not attach " + file.name + ": " + e.message);
     }
@@ -1515,7 +1561,7 @@ function fieldDisplay(key) {
 
 function pageHead(f) {
   return `<div class="page-head">
-    <img src="logo.png" alt="AirSafe">
+    <img src="header-logo.png" alt="AirSafe">
     <span class="head-report">Report: ${orEmpty(f.reportNo)}</span>
   </div>`;
 }
@@ -1618,7 +1664,7 @@ function buildReviewContent() {
       }
       else if (b.type === "text") html += `<div class="r-textblock${isBoxedText(b.key) ? " r-boxed" : ""}">${paras(f[b.key])}</div>`;
       else if (b.type === "sigtext") {
-        html += `<div class="r-sigrow"><div class="r-sigtext">${paras(f[b.key])}</div><img class="r-signature" src="signature.png" alt="Signature"></div>`;
+        html += `<div class="r-sigrow"><div class="r-sigtext">${paras(f[b.key])}</div><img class="r-signature" src="signature-v2.png" alt="Signature"></div>`;
       }
       else if (b.type === "table") html += rTable(b);
     });
@@ -1655,6 +1701,14 @@ function buildReviewContent() {
                 <div class="r-photo-img-wrap"><img src="${a.data}" alt="${esc(a.name)}"></div>
                 <div class="r-photo-comment"><b>${esc(a.name)}:</b> ${esc(a.comment || "")}</div>
               </div>`;
+          } else if (a.pages && a.pages.length) {
+            html += `<div class="r-attach-entry"><b>${esc(a.name)}</b>${a.comment ? ` — ${esc(a.comment)}` : ""}</div>`;
+            a.pages.forEach((src, n) => {
+              // Sized from the stored dimensions, not the image: the paginator measures
+              // before the picture has decoded. At most 800px tall so it fits one page.
+              const [w, h] = (a.pageSizes || [])[n] || [1240, 1754];
+              html += `<div class="r-pdf-page"><img src="${src}" alt="${esc(a.name)} page ${n + 1}" style="aspect-ratio:${w}/${h};width:min(100%,${Math.round(800 * w / h)}px)"></div>`;
+            });
           } else {
             html += `
               <div class="r-attach-entry">
@@ -1687,9 +1741,9 @@ function fmtTime12(t) {
 function buildModelA() {
   const f = report.fields;
   return getRenumberedSections().map((sec, si) => {
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [] };
+    // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flow: FIT_PAGE_RE.test(sec.title) };
     if (sec.isApp) return S;
-    const single = sec.secNo <= 3;                 // 1.0, 2.0 and 3.0 are each one continuous box
     let box = null, nextPage = false, tail = false;
     const open = grid => {
       if (!box || box.grid !== grid) { box = { type: "box", grid, rows: [], page: nextPage }; nextPage = false; S.items.push(box); }
@@ -1716,15 +1770,16 @@ function buildModelA() {
           open("n").push({ k: "n", num, label: title, value: f[nx.key] || "" });
           i++;
         } else {
-          if (b.toggle === "acmsRemaining") { box = null; nextPage = true; }   // 4.3 stands on its own page
-          else if (!single) box = null;                                          // 4.x onwards: one box per sub-item
+          box = null;                                                // every sub-item title starts its own box
+          if (b.toggle === "acmsRemaining") nextPage = true;         // 4.3 stands on its own page
           open("n").push({ k: "bar", num, title });
           if (nx && nx.type === "text" && !caLines(f[nx.key]).length) open("n").push({ k: "p", text: "" });
         }
       }
       else if (b.type === "field") { const [num, label] = caNum(b.label); open("n").push({ k: "n", num, label, value: f[b.key] || "" }); }
       else if (b.type === "text") open(b.key === "stage3Note" ? "s" : "n").push(...caLines(f[b.key]).map(text => ({ k: "p", text })));
-      else if (b.type === "table") {                  // 4.2.1-4.2.4 share one continuous box
+      else if (b.type === "table") {                  // 4.2.1-4.2.4: one box per stage table
+        box = null;
         const rows = open("s"), [num, title] = caNum(b.title);
         rows.push({ k: "bar", num, title });
         if (b.caption) rows.push({ k: "p", text: b.caption });
@@ -1743,6 +1798,13 @@ function buildModelA() {
         if (r.k === "p" && next && next.k === "th") r.keep = true;            // caption stays with its table
         if (r.k === "tr" && next && next.k === "tr") r.keep = true;           // a table stays whole
         if (r.k === "p" && next && next.k === "p" && !(rows[i + 2] && rows[i + 2].k === "p")) r.keep = true;   // never leave one paragraph alone at the end
+        if (r.k === "p") {
+          const bul = t => t.k === "p" && t.text.trim().startsWith("•"), prev = rows[i - 1];
+          r.first = !(prev && prev.k === "p");     // first paragraph under a title bar / table: more room above
+          r.bullet = bul(r);
+          r.tight = !!(next && bul(next));         // a bullet follows: small gap, and stay with it
+          if (r.tight) r.keep = true;
+        }
       });
     });
     return S;
@@ -1750,28 +1812,38 @@ function buildModelA() {
 }
 
 let caBoxSeq = 0;
-function caRowHtml(r, grid, bx) {
-  const at = ` data-box="${bx}"${r.keep ? ` data-kwn="1"` : ""}`;
+/* `edge` = "ca-top" / "ca-bottom" for a box's first and last row, set here so the pager measures
+   the box edges; the pager adds them again only where a box is cut by a page end. */
+function caRowHtml(r, grid, bx, edge = "") {
+  const at = `${edge}" data-box="${bx}"${r.keep ? ` data-kwn="1"` : ""}`;   // closes the class attribute
   const lines = t => caLines(t).map(l => `<p>${esc(l)}</p>`).join("");
   switch (r.k) {
-    case "date": return `<div class="ca-row ca-date g-n"${at}><div class="c-ld"><b>${esc(r.l)}:</b> ${esc(r.lv)}</div><div class="c-rv"><b>${esc(r.r)}:</b> ${esc(r.rv)}</div></div>`;
-    case "n": return `<div class="ca-row ca-nr g-n"${at}><span class="c-num">${esc(r.num)}</span><b class="c-lab">${esc(r.label)}</b><div class="c-val">${lines(r.value)}</div></div>`;
-    case "bar": return `<div class="ca-row ca-sb g-${grid}"${at}><span class="c-num">${esc(r.num)}</span><b class="c-tit">${esc(r.title)}</b></div>`;
-    case "p": return `<div class="ca-row ca-p"${at}><p${r.text.trim().startsWith("•") ? ` class="r-bullet"` : ""}>${r.text ? esc(r.text) : "&nbsp;"}</p></div>`;
-    case "th": return `<div class="ca-row ca-th g-s"${at}><b class="c-item">${esc(r.cols[0])}</b><b>${esc(r.cols[1])}</b><b>${esc(r.cols[2])}</b></div>`;
-    default: return `<div class="ca-row ca-tr g-s"${at}><span class="c-item">${esc(r.cells[0])}</span><span${r.cells[1] === "Yes" ? ` class="ca-yes"` : ""}>${esc(r.cells[1])}</span><span>${esc(r.cells[2])}</span></div>`;
+    case "date": return `<div class="ca-row ca-date g-n${at}><div class="c-ld"><b>${esc(r.l)}:</b> ${esc(r.lv)}</div><div class="c-rv"><b>${esc(r.r)}:</b> ${esc(r.rv)}</div></div>`;
+    case "n": return `<div class="ca-row ca-nr g-n${at}><span class="c-num">${esc(r.num)}</span><b class="c-lab">${esc(r.label)}</b><div class="c-val">${lines(r.value)}</div></div>`;
+    case "bar": return `<div class="ca-row ca-sb g-${grid}${at}><span class="c-num">${esc(r.num)}</span><b class="c-tit">${esc(r.title)}</b></div>`;
+    case "p": {
+      // bullets: the mark, a fixed gap, then the text with a hanging indent
+      const cls = (r.first ? " p-first" : (r.bullet ? " p-bul" : "")) + (r.tight ? " p-tight" : "");
+      const inner = r.bullet ? `<span class="r-bl">•</span>${esc(r.text.trim().replace(/^•\s*/, ""))}` : (r.text ? esc(r.text) : "&nbsp;");
+      return `<div class="ca-row ca-p${cls}${at}><p${r.bullet ? ` class="r-bullet"` : ""}>${inner}</p></div>`;
+    }
+    case "th": return `<div class="ca-row ca-th g-s${at}><b class="c-item">${esc(r.cols[0])}</b><b>${esc(r.cols[1])}</b><b>${esc(r.cols[2])}</b></div>`;
+    default: return `<div class="ca-row ca-tr g-s${at}><span class="c-item">${esc(r.cells[0])}</span><span${r.cells[1] === "Yes" ? ` class="ca-yes"` : ""}>${esc(r.cells[1])}</span><span>${esc(r.cells[2])}</span></div>`;
   }
 }
 function caSectionHtml(S) {
-  let h = `<div class="ca-bar" data-newpage="1" data-kwn="1">${esc(S.title)}</div>`;
+  // 2.0 / 3.0 (flow) follow the previous section after a gap; the pager decides whether they fit.
+  let h = S.flow
+    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-flow="1" data-kwn="1">${esc(S.title)}</div>`
+    : `<div class="ca-bar" data-newpage="1" data-kwn="1">${esc(S.title)}</div>`;
   S.items.forEach((it, i) => {
     if (it.type === "box") {
-      const bx = "b" + (++caBoxSeq);
-      h += `<div class="ca-gap${i ? " ca-gap2" : ""}"${i ? "" : ` data-kwn="1"`}${it.page ? ` data-newpage="1"` : ""}></div>`;
-      h += it.rows.map(r => caRowHtml(r, it.grid, bx)).join("");
+      const bx = "b" + (++caBoxSeq), last = it.rows.length - 1;
+      h += `<div class="ca-gap"${i ? "" : ` data-kwn="1"`}${it.page ? ` data-newpage="1"` : ""}></div>`;
+      h += it.rows.map((r, ri) => caRowHtml(r, it.grid, bx, (ri ? "" : " ca-top") + (ri === last ? " ca-bottom" : ""))).join("");
     }
     else if (it.type === "sigh") h += `<h3 class="ca-sigh" data-kwn="1">${esc(it.text)}</h3>`;
-    else h += `<div class="r-sigrow"><div class="r-sigtext">${paras(it.text)}</div><img class="r-signature" src="signature.png" alt="Signature"></div>`;
+    else h += `<div class="r-sigrow"${i < S.items.length - 1 ? ` data-kwn="1"` : ""}><div class="r-sigtext">${paras(it.text)}</div><img class="r-signature" src="signature-v2.png" alt="Signature"></div>`;   // the two sign-offs stay together
   });
   return h;
 }
@@ -1783,8 +1855,18 @@ function paginateA(queue, wrap, f) {
   const pages = [];
   const addPage = () => { const p = newBodyPage(wrap, f); pages.push(p); return p; };
   let cur = addPage();
-  queue.forEach(el => {
+  queue.forEach((el, qi) => {
     if (el.dataset.newpage && cur.content.children.length) cur = addPage();
+    // A flowing section (2.0, 3.0) stays on this page only if all of it fits; else it starts a new page.
+    if (el.dataset.flow && cur.content.children.length) {
+      const group = [el];
+      for (let j = qi + 1; j < queue.length && !queue[j].matches(".ca-bar, .ca-app, .ca-gap3, [data-newpage]"); j++) group.push(queue[j]);
+      group.forEach(n => cur.content.appendChild(n));
+      const fits = cur.content.scrollHeight <= cur.content.clientHeight;
+      group.forEach(n => n.remove());
+      if (!fits) cur = addPage();
+    }
+    if (el.classList.contains("r-photo-entry") && cur.content.querySelectorAll(".r-photo-entry").length >= 3) cur = addPage();   // appendix pictures: three to a page
     if (el.classList.contains("ca-gap") && !cur.content.children.length) return;   // no gap at the top of a page
     cur.content.appendChild(el);
     if (cur.content.scrollHeight <= cur.content.clientHeight) return;
@@ -1822,7 +1904,7 @@ function newBodyPage(wrap, f) {
 function coverPageHtml(f) {
   if (tpl.id === "classA") {
     return `<div class="a4 cover-page cover-photo">
-      <div class="cover-photo-img" style="background-image:url('cover-classA.jpg')"></div>
+      <div class="cover-photo-img" style="background-image:url('cover-classA-v2.jpg')"></div>
       <div class="cover-photo-banner">
         <div class="cover-photo-text">
           <h1>${esc(tpl.docTitle)}</h1>
@@ -2070,6 +2152,10 @@ async function buildDocx() {
 
   const f = report.fields;
   const NAVY = "1B1B6F";
+  /* A4 is 11906 twips wide. Side margins were 1300 (2.29cm); now 0.5cm less
+     each side. Everything full-width derives from CONTENT_W. */
+  const SIDE_MARGIN = 1017;
+  const CONTENT_W = 11906 - SIDE_MARGIN * 2;
   /* Class A follows the original Word template: Calibri 11pt body, 12pt section headings,
      11pt sub-headings, line spacing 1.15, 6pt after paragraphs, 3pt between bullets,
      headings 12pt before / 6pt after, no empty paragraphs used as spacing. */
@@ -2132,27 +2218,34 @@ async function buildDocx() {
      values assumed a wider ratio, which stretched it. Scale to fit inside the
      same box so the letterhead keeps its footprint but the logo stays true. */
   const LOGO_W = 270, LOGO_H = 175;
-  const logoBox = (boxW, boxH) => {
-    const k = Math.min(boxW / LOGO_W, boxH / LOGO_H);
-    return { width: Math.round(LOGO_W * k), height: Math.round(LOGO_H * k) };
+  const fitBox = (w, h, boxW, boxH) => {
+    const k = Math.min(boxW / w, boxH / h);
+    return { width: Math.round(w * k), height: Math.round(h * k) };
   };
+  const logoBox = (boxW, boxH) => fitBox(LOGO_W, LOGO_H, boxW, boxH);
 
   let logoBuf = null;
   try { logoBuf = await fetch("logo.png").then(r => r.arrayBuffer()); } catch (e) { /* logo optional */ }
+  let headLogoBuf = null;   // running page header: header-logo.png, 484x323
+  try { headLogoBuf = await fetch("header-logo.png").then(r => r.arrayBuffer()); } catch (e) { /* logo optional */ }
+  // 1.5pt black line around appendix photos
+  const photoOutline = { type: "solidFill", solidFillType: "rgb", value: "000000", width: 19050 };
   let sigBuf = null;
-  try { sigBuf = await fetch("signature.png").then(r => r.arrayBuffer()); } catch (e) { /* signature optional */ }
+  try { sigBuf = await fetch("signature-v2.png").then(r => r.arrayBuffer()); } catch (e) { /* signature optional */ }
 
   // Assessor text left, signature right (borderless layout table)
   const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const noBorders = { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder };
-  const sigRow = (text) => new Table({
-    width: { size: 9360, type: WidthType.DXA },
-    columnWidths: [6160, 3200],
+  // tight (Class A): single-spaced lines with no space between, so both sign-offs fit under 7.0; keep = stay with what follows
+  const sigRow = (text, tight, keep) => new Table({
+    width: { size: CONTENT_W, type: WidthType.DXA },
+    columnWidths: [CONTENT_W - 3200, 3200],
     rows: [new TableRow({ children: [
       new TableCell({
-        borders: noBorders, width: { size: 6160, type: WidthType.DXA },
+        borders: noBorders, width: { size: CONTENT_W - 3200, type: WidthType.DXA },
         children: String(text || "").split(/\r?\n/).map(line => new Paragraph({
-          spacing: { after: 150 },
+          keepNext: !!keep,
+          spacing: tight ? { before: 0, after: 0, line: 240 } : { after: 150 },
           children: [new TextRun({ text: line, size: BODY, font: docFont() })]
         }))
       }),
@@ -2160,9 +2253,9 @@ async function buildDocx() {
         borders: noBorders, width: { size: 3200, type: WidthType.DXA },
         verticalAlign: docx.VerticalAlign ? docx.VerticalAlign.CENTER : undefined,
         children: [new Paragraph({
-          alignment: AlignmentType.RIGHT,
+          alignment: AlignmentType.RIGHT, keepNext: !!keep,
           children: sigBuf ? [new ImageRun({ type: "png", data: sigBuf,
-            transformation: { width: 170, height: 38 },
+            transformation: { width: 170, height: 49 },
             altText: { title: "Signature", description: "Assessor signature", name: "sig" } })] : []
         })]
       })
@@ -2207,7 +2300,7 @@ async function buildDocx() {
     shading: opts.head ? { fill: "EEF2FB", type: ShadingType.CLEAR } : undefined,
     children: [new Paragraph({ spacing: { before: 0, after: 0, ...LINE }, run: { size: FS() }, children: [new TextRun({ text, bold: !!opts.head, size: FS(), color: opts.head ? NAVY : undefined, font: docFont() })] })]
   });
-  const checkTable = (block, tableW = 9360) => {
+  const checkTable = (block, tableW = CONTENT_W) => {
     const c0 = Math.round(tableW * 0.4487), c1 = Math.round(tableW * 0.1496);
     const c2 = tableW - c0 - c1;
     const rows = [new TableRow({ children: [
@@ -2228,8 +2321,8 @@ async function buildDocx() {
 
   /* Sections from 4 onwards (and the appendices) are drawn inside a frame:
      a navy title bar with white text, then a bordered body cell. */
-  const FRAME_W = 9360;              // full content width
-  const FRAME_INNER_W = 8860;        // usable width inside the frame's cell margins
+  const FRAME_W = CONTENT_W;              // full content width
+  const FRAME_INNER_W = FRAME_W - 500;        // usable width inside the frame's cell margins
   const frameLine = { style: BorderStyle.SINGLE, size: 6, color: NAVY };
   const frameBorders = { top: frameLine, bottom: frameLine, left: frameLine, right: frameLine };
   const lightLine = { style: BorderStyle.SINGLE, size: 1, color: "9AA7B5" };
@@ -2282,7 +2375,7 @@ async function buildDocx() {
   const caBox = { style: BorderStyle.SINGLE, size: 8, color: CA.blue };
   const caThin = { style: BorderStyle.SINGLE, size: 4, color: CA.line };
   const caNone = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-  const CA_W = 9306, CA_N = [794, 4300, 4212], CA_S = [794, 3500, 1400, 3612];   // 794 twips = 1.4cm number column
+  const CA_W = CONTENT_W, CA_N = [794, 4300, CA_W - 5094], CA_S = [794, 3500, 1400, CA_W - 5694];   // 794 twips = 1.4cm number column
   const caRun = (text, bold, size = 22, color = "000000") => new TextRun({ text, bold: !!bold, size, color, font: "Calibri" });
   const caPara = (children, keep, after = 0) => new Paragraph({ keepNext: !!keep, spacing: { before: 0, after, line: 276 }, children });
   const caSpacer = (twips, keep) => new Paragraph({
@@ -2296,12 +2389,12 @@ async function buildDocx() {
   const caCell = (children, width, o) => new TableCell({
     width: { size: width, type: WidthType.DXA }, columnSpan: o.span,
     shading: o.fill ? { fill: o.fill, type: ShadingType.CLEAR, color: "auto" } : undefined,
-    margins: { top: 60, bottom: 60, left: 100, right: 100 },
+    margins: o.margins || { top: 60, bottom: 60, left: 100, right: 100 },
     borders: { top: o.top, bottom: o.bottom, left: o.left, right: o.right },
     children
   });
-  const caRow = (r, grid, top, bottom) => {
-    const W = grid === "s" ? CA_S : CA_N, keep = r.keep;
+  const caRow = (r, grid, top, bottom, force) => {
+    const W = grid === "s" ? CA_S : CA_N, keep = r.keep || force;
     const one = (s, bold) => [caPara([caRun(s, bold)], keep)];
     let cells;
     if (r.k === "date") cells = [
@@ -2314,27 +2407,42 @@ async function buildDocx() {
     else if (r.k === "bar") cells = [
       { paras: one(r.num, true), width: W[0], fill: CA.pale },
       { paras: one(r.title, true), width: CA_W - W[0], span: W.length - 1, fill: CA.pale }];
-    else if (r.k === "p") cells = [{ paras: [caPara([caRun(r.text)], keep, r.text.trim().startsWith("•") ? 60 : 120)], width: CA_W, span: W.length }];
+    else if (r.k === "p") cells = [{
+      /* Justified, 9pt clear of the box sides and 6pt below a title bar. Bullets hang 0.5cm in
+         and sit 3pt apart, starting 3pt under the line that introduces them (same as the Review). */
+      paras: [new Paragraph({
+        keepNext: !!keep, alignment: AlignmentType.JUSTIFIED,
+        indent: r.bullet ? { left: 567, hanging: 283 } : undefined,
+        spacing: { before: 0, after: r.bullet || r.tight ? 60 : 120, line: 276 },
+        children: [caRun(r.bullet ? "•\t" + r.text.trim().replace(/^•\s*/, "") : r.text)]
+      })],
+      width: CA_W, span: W.length,
+      margins: { top: r.first ? 120 : (r.bullet ? 0 : 60), bottom: r.tight ? 0 : 60, left: 180, right: 180 }
+    }];
     else {
       const head = r.k === "th", v = head ? r.cols : r.cells;
+      // 2pt (not 3pt) above and below: makes up for the gaps between the stage boxes, so 4.2.1-4.2.4 still share a page
+      const margins = { top: 40, bottom: 40, left: 100, right: 100 };
       cells = [
-        { paras: one(v[0], head), width: W[0] + W[1], span: 2, fill: head ? CA.pale : undefined },
-        { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (v[1] === "Yes" ? CA.green : undefined) },
-        { paras: one(v[2], head), width: W[3], fill: head ? CA.pale : undefined }];
+        { paras: one(v[0], head), width: W[0] + W[1], span: 2, fill: head ? CA.pale : undefined, margins },
+        { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (v[1] === "Yes" ? CA.green : undefined), margins },
+        { paras: one(v[2], head), width: W[3], fill: head ? CA.pale : undefined, margins }];
     }
     const vlines = grid === "s" && (r.k === "th" || r.k === "tr");
     return new TableRow({ cantSplit: true, children: cells.map((c, ci) => caCell(c.paras, c.width, {
-      span: c.span, fill: c.fill, top, bottom,
+      span: c.span, fill: c.fill, margins: c.margins, top, bottom,
       left: ci === 0 ? caBox : (vlines ? caThin : caNone),
       right: ci === cells.length - 1 ? caBox : (vlines ? caThin : caNone)
     })) });
   };
-  const caBoxTable = (box) => {
+  // keepAll: every row stays with the next one; keepLast: so does the box's last row (with what follows)
+  const caBoxTable = (box, keepAll, keepLast) => {
     // a thin line above number rows and table rows; none above title bars or paragraph rows
     const tops = box.rows.map((r, i) => i === 0 ? caBox : (r.k === "n" || r.k === "tr" || r.k === "th" ? caThin : caNone));
+    const last = box.rows.length - 1;
     return new Table({
       ...caTableOpts(box.grid === "s" ? CA_S : CA_N),
-      rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === box.rows.length - 1 ? caBox : tops[i + 1]))
+      rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === last ? caBox : tops[i + 1], keepAll && (i < last || keepLast)))
     });
   };
   const caHeadBar = (title) => new Table({
@@ -2348,15 +2456,19 @@ async function buildDocx() {
     })] })]
   });
   const caSection = (S, first) => {
-    const out = first ? [] : [pageCarrier()];          // every main section starts a new page
-    out.push(caHeadBar(S.title), caSpacer(120, true));  // 6pt between the bar and the first box
+    /* A main section starts a new page, except 2.0 and 3.0 (flow): they follow 12pt below the
+       previous section and are kept together, so Word moves them to a new page only when the
+       whole section does not fit. Boxes sit 6.5pt apart. */
+    const out = first ? [] : [S.flow ? caSpacer(240, false) : pageCarrier()];
+    out.push(caHeadBar(S.title), caSpacer(130, true));
+    const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
       if (it.type === "box") {
-        if (i) out.push(it.page ? pageCarrier() : caSpacer(240, false));
-        out.push(caBoxTable(it));
+        if (i) out.push(it.page ? pageCarrier() : caSpacer(130, S.flow));
+        out.push(caBoxTable(it, S.flow, i !== lastBox));
       }
-      else if (it.type === "sigh") out.push(new Paragraph({ keepNext: true, spacing: { before: 240, after: 120, line: 276 }, children: [caRun(it.text, true)] }));
-      else out.push(sigRow(it.text), new Paragraph({ spacing: { after: 180 }, children: [] }));
+      else if (it.type === "sigh") out.push(new Paragraph({ keepNext: true, spacing: { before: 180, after: 60, line: 276 }, children: [caRun(it.text, true)] }));
+      else { const more = i < S.items.length - 1; out.push(sigRow(it.text, true, more), caSpacer(120, more)); }   // compact, and the two sign-offs stay together
     });
     return out;
   };
@@ -2366,15 +2478,39 @@ async function buildDocx() {
       keepNext: true, spacing: { before: 0, after: i ? 240 : 0, line: 276 }, children: [caRun(t, true, 40)]
     }))];
   };
+  /* Class A appendix picture: the image (1.5pt black line) on the left, its note on the right,
+     three to a page. Max 290 x 230 px, the same limits as the Review. */
+  let photoN = 0;   // pictures so far in this appendix
+  const caPhoto = (bytes, dims, label, note, name) => {
+    const k = Math.min(1, 290 / dims.w, 230 / dims.h), LW = 4653, RW = CA_W - LW;
+    const cell = (w, margins, para) => new TableCell({
+      width: { size: w, type: WidthType.DXA }, margins, children: [para],
+      borders: { top: caNone, bottom: caNone, left: caNone, right: caNone }
+    });
+    const out = photoN ? [photoN % 3 ? caSpacer(240, false) : pageCarrier()] : [];
+    out.push(new Table({ ...caTableOpts([LW, RW]), rows: [new TableRow({ cantSplit: true, children: [
+      // single line spacing: at the document's 1.15 the picture's line would be 15% taller than the picture
+      cell(LW, { top: 30, bottom: 30, left: 30, right: 0 }, new Paragraph({ spacing: { before: 0, after: 0, line: 240 }, children: [new ImageRun({
+        type: "jpg", data: bytes, outline: photoOutline,
+        transformation: { width: Math.round(dims.w * k), height: Math.round(dims.h * k) },
+        altText: { title: label, description: note || "", name } })] })),
+      cell(RW, { top: 30, bottom: 30, left: 160, right: 0 }, new Paragraph({
+        alignment: AlignmentType.JUSTIFIED, spacing: { before: 0, after: 0, line: 276 },
+        children: [caRun(label + ": ", true), caRun(note || "")] }))
+    ] })] }));
+    photoN++;
+    return out;
+  };
   const modelA = A ? buildModelA() : null;
 
   const sections = getRenumberedSections();
   for (let si = 0; si < sections.length; si++) {
     const sec = sections[si];
+    photoN = 0;
     if (A && !sec.isApp) { outer.push(...caSection(modelA.find(m => m.id === sec.id), si === 0)); continue; }
     /* Section 4 onwards, plus every appendix, is framed and starts a new page. */
     const framed = sec.isApp || sec.secNo >= 4;
-    const bodyW = framed ? FRAME_INNER_W : 9360;
+    const bodyW = framed ? FRAME_INNER_W : CONTENT_W;
     compact = !framed && !A && isBoxTpl() && FIT_PAGE_RE.test(sec.title);
     /* Collect this section's content separately so it can be dropped into a
        frame cell; unframed sections are appended straight to the document. */
@@ -2469,6 +2605,7 @@ async function buildDocx() {
           const p = photos[i];
           const bytes = dataUrlToBytes(p.data);
           const dims = await imageDims(p.data);
+          if (A) { children.push(...caPhoto(bytes, dims, "Photo " + (i + 1), p.comment, "photo" + (i + 1))); continue; }
           const maxW = framed ? 400 : 430;
           const scale = Math.min(1, maxW / dims.w);
           children.push(new Paragraph({
@@ -2499,6 +2636,7 @@ async function buildDocx() {
           if (a.kind === "image") {
             const bytes = dataUrlToBytes(a.data);
             const dims = await imageDims(a.data);
+            if (A) { children.push(...caPhoto(bytes, dims, a.name, a.comment, "attach" + (i + 1))); continue; }
             const maxW = framed ? 400 : 430;
             const scale = Math.min(1, maxW / dims.w);
             children.push(new Paragraph({
@@ -2516,9 +2654,29 @@ async function buildDocx() {
                 new TextRun({ text: a.comment || "", size: BODY, font: docFont() })
               ]
             }));
+          } else if (a.pages && a.pages.length) {
+            children.push(new Paragraph({
+              spacing: { after: 120 },
+              children: [
+                new TextRun({ text: a.name, bold: true, size: BODY, color: INK, font: docFont() }),
+                ...(a.comment ? [new TextRun({ text: " — " + a.comment, size: BODY, font: docFont() })] : [])
+              ]
+            }));
+            for (let n = 0; n < a.pages.length; n++) {
+              const dims = await imageDims(a.pages[n]);
+              // 780px high leaves room for the appendix title above the first page
+              const k = Math.min(1, (framed ? 600 : 640) / dims.w, 780 / dims.h);
+              children.push(new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 0, after: 120, line: 240 },
+                children: [new ImageRun({ type: "jpg", data: dataUrlToBytes(a.pages[n]),
+                  transformation: { width: Math.round(dims.w * k), height: Math.round(dims.h * k) },
+                  altText: { title: `${a.name} page ${n + 1}`, description: a.comment || "", name: `attach${i + 1}p${n + 1}` } })]
+              }));
+            }
           } else {
-            /* Word cannot embed a PDF or another .docx as readable pages, so
-               these are listed by name and travel with the report separately. */
+            /* A Word document (or a PDF attached before pages were rendered) can't
+               be embedded as readable pages, so it is listed by name instead. */
             const label = a.kind === "pdf" ? "PDF" : a.kind === "word" ? "Word document" : "File";
             children.push(new Paragraph({
               spacing: { after: 120 },
@@ -2548,9 +2706,8 @@ async function buildDocx() {
   outer.push(new Paragraph({ children: [] }));   // a document must end with a paragraph, not a table
 
   // ---- Running header/footer ----
-  const CONTENT_W = 11906 - 1300 - 1300;
   const headerChildren = [
-    ...(logoBuf ? [new ImageRun({ type: "png", data: logoBuf, transformation: tpl.id === "classA" ? logoBox(62, 40) : logoBox(96, 53),
+    ...(headLogoBuf ? [new ImageRun({ type: "png", data: headLogoBuf, transformation: tpl.id === "classA" ? fitBox(484, 323, 62, 40) : fitBox(484, 323, 96, 53),
       altText: { title: "AirSafe", description: "AirSafe logo", name: "headlogo" } })] : []),
     new TextRun({ text: "\tReport: " + (f.reportNo || ""), size: A ? 18 : 16, color: INK, font: docFont() })
   ];
@@ -2574,7 +2731,7 @@ async function buildDocx() {
   });
 
   const bodySection = {
-    properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, right: 1300, bottom: 1400, left: 1300 } } },
+    properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, right: SIDE_MARGIN, bottom: 1400, left: SIDE_MARGIN } } },
     headers: { default: pageHeader },
     footers: { default: pageFooter },
     children: outer
@@ -2591,7 +2748,7 @@ async function buildDocx() {
 /* Class A Word cover, matching the Review cover. The whole first page is one background
    image (the photo on top, the blue band colour carried down to the bottom edge) sitting
    behind the text; the title, address, report number and work order number are laid over
-   it, and the assessor / email / report number / date line is the cover's page footer. */
+   it, and the assessor / email / report number / date line sits in the table's last row. */
 async function photoCoverSection() {
   const { Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, BorderStyle, WidthType,
           TabStopType, HeightRule, VerticalAlign, Header, Footer,
@@ -2612,7 +2769,7 @@ async function photoCoverSection() {
       const i = new Image();
       i.onload = () => res(i);
       i.onerror = () => rej(new Error("cover photo could not be loaded"));
-      i.src = "cover-classA.jpg";
+      i.src = "cover-classA-v2.jpg";
     });
     const cw = 1400, ch = Math.round(cw * H / W), photoH = Math.round(cw * IMG_H / W);
     const cv = document.createElement("canvas");
@@ -2665,29 +2822,36 @@ async function photoCoverSection() {
     })]
   });
 
-  /* Assessor / email / report number / date, 450 twips above the bottom edge. As a page
-     footer it cannot push anything onto a second page. */
-  const coverFooter = new Footer({
-    children: [
-      new Paragraph({
-        indent: { left: SIDE, right: SIDE },
-        spacing: { before: 0, after: 140 },
-        children: [white(f.assessor || "", { bold: true, size: tpl.id === "classB" ? 18 : 22 })]
-      }),
-      new Paragraph({
-        indent: { left: SIDE, right: SIDE },
-        spacing: { before: 0, after: 0 },
-        tabStops: [{ type: TabStopType.CENTER, position: Math.round(W / 2) }, { type: TabStopType.RIGHT, position: W - SIDE }],
-        border: { top: { style: BorderStyle.SINGLE, size: 4, color: "B8D3EC", space: 6 } },
-        children: [white(`${AIRSAFE_EMAIL}\t${f.reportNo || ""}\t${fmtDate(f.dateOfIssue) || ""}`, { size: tpl.id === "classB" ? 18 : 22 })]
-      })
-    ]
+  /* Assessor / email / report number / date at the foot of the page, as the last row of the
+     cover table (its text sits about 490 twips above the bottom edge). Not a page footer: the
+     page-sized background in the body would be drawn over it. FOOT_H fills the page down to
+     there; the page's 300 bottom margin leaves room for the paragraph Word needs after a table. */
+  const FOOT_H = 2150;
+  const footRow = new TableRow({
+    height: { value: FOOT_H, rule: HeightRule.EXACT },
+    children: [new TableCell({
+      borders: noBorders, verticalAlign: VerticalAlign.BOTTOM,
+      margins: { top: 0, bottom: 0, left: SIDE, right: SIDE },
+      width: { size: W, type: WidthType.DXA },
+      children: [
+        new Paragraph({
+          spacing: { before: 0, after: 140 },
+          children: [white(f.assessor || "", { bold: true, size: tpl.id === "classB" ? 18 : 22 })]
+        }),
+        new Paragraph({
+          spacing: { before: 0, after: 0 },
+          tabStops: [{ type: TabStopType.CENTER, position: Math.round(innerW / 2) }, { type: TabStopType.RIGHT, position: innerW }],
+          border: { top: { style: BorderStyle.SINGLE, size: 4, color: "B8D3EC", space: 6 } },
+          children: [white(`${AIRSAFE_EMAIL}\t${f.reportNo || ""}\t${fmtDate(f.dateOfIssue) || ""}`, { size: tpl.id === "classB" ? 18 : 22 })]
+        })
+      ]
+    })]
   });
 
-  /* The page-sized background lives in the cover's page header, anchored to the page behind
-     the text: the standard way to give one section a full-page background in Word. */
-  const coverHeader = new Header({
-    children: [new Paragraph({
+  /* The page-sized background is anchored to the page, behind the text, from the body paragraph
+     after the cover table. Not from the page header: Word shows header content faded while you
+     edit the body, which washed the cover out. */
+  const coverBackground = new Paragraph({
       spacing: { before: 0, after: 0, line: 20, lineRule: "exact" },
       children: [new ImageRun({
         type: "jpg", data: background,
@@ -2702,24 +2866,25 @@ async function photoCoverSection() {
           wrap: { type: TextWrappingType.NONE }
         },
         altText: { title: "Cover background", description: "Cover background", name: "coverbackground" }
-      })]
-    })]
+      }), new TextRun({ text: "", size: 2 })]
   });
 
   return {
-    properties: { page: { size: { width: W, height: H }, margin: { top: 0, right: 0, bottom: 1100, left: 0, header: 0, footer: 450 } } },
-    headers: { default: coverHeader },
-    footers: { default: coverFooter },
+    properties: { page: { size: { width: W, height: H }, margin: { top: 0, right: 0, bottom: 300, left: 0, header: 0, footer: 0 } } },
+    // empty, so the body pages' header and footer never show on the cover
+    headers: { default: new Header({ children: [tiny()] }) },
+    footers: { default: new Footer({ children: [tiny()] }) },
     children: [
       new Table({
         width: { size: W, type: WidthType.DXA },
         columnWidths: [W],
         indent: { size: 0, type: WidthType.DXA },
         borders: { ...noBorders, insideHorizontal: none, insideVertical: none },
-        rows: [photoRow, bandRow]
+        rows: [photoRow, bandRow, footRow]
       }),
-      // Word needs a paragraph after a table; keep it too small to spill onto a new page.
-      tiny()
+      // Word needs a paragraph after a table; it is kept too small to spill onto a new page and
+      // also holds the background image.
+      coverBackground
     ]
   };
 }

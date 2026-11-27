@@ -8,3 +8,6 @@ Desktop.ini
 
 # Editor/local
 .grok-changes/
+
+# Single-file Hostinger build (python app/build_single.py)
+hostinger/

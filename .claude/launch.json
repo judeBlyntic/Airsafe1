@@ -6,6 +6,12 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "8742", "--directory", "app"],
       "port": 8742
+    },
+    {
+      "name": "hostinger-build",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8743", "--directory", "hostinger"],
+      "port": 8743
     }
   ]
 }
