@@ -1607,7 +1607,8 @@ function paras(text) {
 const BOXED_SECTION_RE = /VISUAL CLEARANCE INSPECTION|AIRBORNE FIBRE MONITORING|NOTES AND LIMITATIONS|RE-OCCUPATION|GROUND SURFACE SOIL SAMPLING/;
 const BOXED_TEXT_KEYS = ["acmsRemaining", "scopeOfWorks", "areasInspected"];
 const FIT_PAGE_RE = /CLIENT INFORMATION|REMOVAL INFORMATION/;
-const isBoxTpl = () => tpl.id === "classA" || tpl.id === "classB";
+const isBoxTpl = () => true;   // all four reports now share the Class A format
+const isCertTpl = () => tpl.id === "classA" || tpl.id === "classB";
 // The summary (1.2 in Class A, 1.1 in Class B) is boxed too.
 const isBoxedText = key => isBoxTpl() && (BOXED_TEXT_KEYS.includes(key) || key === "summary");
 
@@ -1737,7 +1738,7 @@ function buildReviewContent() {
    One model drives both the Review and the Word export: a heading bar, then boxes made of
    rows. A row is never split across pages, and a row marked `keep` stays on the same page
    as the row after it (title with its first lines, a stage heading with its table). */
-const CA_VALUE_TEXT_KEYS = ["removalLocation"];   // 3.5: the text field is the row's value
+const CA_VALUE_TEXT_KEYS = ["removalLocation", "dcuLocation"];   // 3.5: the text field is the row's value
 const caNum = s => { const m = String(s || "").match(/^(\d+(?:\.\d+)*)\.?\s+(.*)$/); return m ? [m[1], m[2]] : ["", String(s || "")]; };
 const caLines = t => String(t || "").split(/\r?\n/).filter(l => l.trim() !== "");
 function fmtTime12(t) {
@@ -1751,7 +1752,8 @@ function buildModelA() {
   const f = report.fields;
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flow: FIT_PAGE_RE.test(sec.title) };
+    // Failed / DCU have many short sections: each follows on the same page when it fits
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -1759,14 +1761,14 @@ function buildModelA() {
       return box.rows;
     };
     if (si === 0 && tpl.cover.reportFields) {
-      const [a, b, ...more] = tpl.cover.reportFields.map(k => ({ label: tpl.cover.fields.find(x => x.key === k).label, value: fieldDisplay(k) }));
-      open("n").push({ k: "date", l: a.label, lv: a.value, r: b.label, rv: b.value });
+      const more = tpl.cover.reportFields.map(k => ({ label: tpl.cover.fields.find(x => x.key === k).label, value: fieldDisplay(k) }));
+      if (more.length > 1) { const [a, b] = more.splice(0, 2); open("n").push({ k: "date", l: a.label, lv: a.value, r: b.label, rv: b.value }); }
       more.forEach(x => open("n").push({ k: "n", num: "", label: x.label, value: x.value }));   // Class B: ARCP reviewed
     }
     const blocks = outputBlocks(sec);
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i], nx = blocks[i + 1];
-      if (tail || (b.type === "sub" && b.text.startsWith("Clearance Certificate Issued by"))) {
+      if (tail || b.type === "sigtext" || (b.type === "sub" && nx && nx.type === "sigtext")) {
         tail = true; box = null;     // assessor sign-off sits below the 7.0 box
         S.items.push(b.type === "sub" ? { type: "sigh", text: b.text } : { type: "sig", text: f[b.key] || "" });
         continue;
@@ -1788,7 +1790,7 @@ function buildModelA() {
       }
       else if (b.type === "field") { const [num, label] = caNum(b.label); (!num && box && box.grid === "s" ? box.rows : open("n")).push({ k: "n", num, label, value: f[b.key] || "" }); }
       else if (b.type === "fieldpair")   // Class B stage status / assessor / date and time: part of the stage table's box
-        (box && box.grid === "s" ? box.rows : open("n")).push({ k: "n", num: "", label: b.labels.join(" / "), value: [fmtDate(f[b.keys[0]]), fmtTime12(f[b.keys[1]])].filter(Boolean).join(", ") });
+        (box && box.grid === "s" ? box.rows : open("n")).push({ k: "n", num: "", label: b.labels.join(" / "), value: b.keys.map((k, j) => b.types[j] === "date" ? fmtDate(f[k]) : b.types[j] === "time" ? fmtTime12(f[k]) : f[k]).filter(Boolean).join(b.types[0] === "date" ? ", " : " / ") });
       else if (b.type === "text") open(/^stage\dNote$/.test(b.key) ? "s" : "n").push(...caLines(f[b.key]).map(text => ({ k: "p", text })));
       else if (b.type === "table") {                  // 4.2.1-4.2.4: one box per stage table
         box = null;
@@ -1798,7 +1800,7 @@ function buildModelA() {
         rows.push({ k: "th", cols: [b.itemHeader || "Item", b.verHeader || "Verified", "Comments"] });
         b.items.forEach((item, j) => {
           const r = (report.tables[b.key] || [])[j] || {};
-          rows.push({ k: "tr", cells: [item, getVerifiedText(r.verified), r.comments || ""] });
+          rows.push({ k: "tr", cells: [item, getVerifiedText(r.verified), r.comments || ""], plain: !!b.verHeader });   // Yes/No findings: "Yes" is not good news, no green
         });
       }
     }
@@ -1841,7 +1843,7 @@ function caRowHtml(r, grid, bx, edge = "") {
       return `<div class="ca-row ca-p${cls}${at}><p${r.bullet ? ` class="r-bullet"` : ""}>${inner}</p></div>`;
     }
     case "th": return `<div class="ca-row ca-th g-s${at}><b class="c-item">${esc(r.cols[0])}</b><b>${esc(r.cols[1])}</b><b>${esc(r.cols[2])}</b></div>`;
-    default: return `<div class="ca-row ca-tr g-s${at}><span class="c-item">${esc(r.cells[0])}</span><span${r.cells[1] === "Yes" ? ` class="ca-yes"` : ""}>${esc(r.cells[1])}</span><span>${esc(r.cells[2])}</span></div>`;
+    default: return `<div class="ca-row ca-tr g-s${at}><span class="c-item">${esc(r.cells[0])}</span><span${r.cells[1] === "Yes" && !r.plain ? ` class="ca-yes"` : ""}>${esc(r.cells[1])}</span><span>${esc(r.cells[2])}</span></div>`;
   }
 }
 function caSectionHtml(S) {
@@ -2440,7 +2442,7 @@ async function buildDocx() {
       const margins = { top: 40, bottom: 40, left: 100, right: 100 };
       cells = [
         { paras: one(v[0], head), width: W[0] + W[1], span: 2, fill: head ? CA.pale : undefined, margins },
-        { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (v[1] === "Yes" ? CA.green : undefined), margins },
+        { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (v[1] === "Yes" && !r.plain ? CA.green : undefined), margins },
         { paras: one(v[2], head), width: W[3], fill: head ? CA.pale : undefined, margins }];
     }
     const vlines = grid === "s" && (r.k === "th" || r.k === "tr");
