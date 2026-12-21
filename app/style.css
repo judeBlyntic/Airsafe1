@@ -1062,10 +1062,10 @@ input:focus, select:focus, textarea:focus {
 .review-doc[data-fmt="A"] .ca-row.g-n > *, .review-doc[data-fmt="A"] .ca-row.g-s > * { padding: 4px 6.67px; min-width: 0; }
 /* Paragraphs: justified, 9pt clear of the box sides, 6pt below a title bar or page top.
    Bullets hang 0.5cm in, 3pt apart, starting 3pt under the line that introduces them. */
-.review-doc[data-fmt="A"] .ca-row.ca-p { padding: 4px 12px; }
+.review-doc[data-fmt="A"] .ca-row.ca-p { padding: 4px 16px; }
 /* every box: 9pt clear of the sides, as in 6.0, and a little more room above the first and below the last row */
-.review-doc[data-fmt="A"] .ca-row:not(.ca-p) > :first-child { padding-left: 12px; }
-.review-doc[data-fmt="A"] .ca-row:not(.ca-p) > :last-child { padding-right: 12px; }
+.review-doc[data-fmt="A"] .ca-row:not(.ca-p) > :first-child { padding-left: 16px; }
+.review-doc[data-fmt="A"] .ca-row:not(.ca-p) > :last-child { padding-right: 16px; }
 .review-doc[data-fmt="A"] .ca-row.ca-nr.ca-top > * { padding-top: 8px; }
 .review-doc[data-fmt="A"] .ca-row.ca-nr.ca-bottom > * { padding-bottom: 8px; }
 .review-doc[data-fmt="A"] .ca-row.ca-tr.ca-bottom > * { padding-bottom: 6.67px; }

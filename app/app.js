@@ -2593,8 +2593,8 @@ async function buildDocx() {
       span: c.span, fill: c.fill, top, bottom,
       margins: (m => ({
         ...m,
-        left: ci === 0 ? Math.max(m.left, 180) : m.left,
-        right: ci === cells.length - 1 ? Math.max(m.right, 180) : m.right,
+        left: ci === 0 ? Math.max(m.left, 240) : m.left,
+        right: ci === cells.length - 1 ? Math.max(m.right, 240) : m.right,
         top: atTop && r.k === "n" ? Math.max(m.top, 120) : m.top,
         bottom: atBottom && r.k === "n" ? Math.max(m.bottom, 120) : m.bottom
       }))(c.margins || { top: 60, bottom: 60, left: 100, right: 100 }),
