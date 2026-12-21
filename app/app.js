@@ -1881,7 +1881,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title), pair: tpl.id === "classB" && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) || tpl.id === "failed" || tpl.id === "dcu", pair: tpl.id === "classB" && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -1941,6 +1941,7 @@ function buildModelABase() {
       it.rows.forEach((r, i, rows) => {
         const next = rows[i + 1];
         if (r.k === "bar" || r.k === "date" || r.k === "th") r.keep = true;
+        if (i === 0 && rows.length > 2 && (tpl.id === "failed" || tpl.id === "dcu")) r.keep = true;   // never a heading with a single row at the foot of a page
         if (r.k === "p" && next && next.k === "th") r.keep = true;            // caption stays with its table
         if (r.k === "tr" && next && next.k === "tr") r.keep = true;           // a table stays whole
         if (next && next.k === "n" && !next.num) r.keep = true;               // Class B: stage sign-off rows stay with their table
@@ -2162,7 +2163,7 @@ function coverPageHtml(f) {
   }
   /* Class B: the supplied full-page image (photo on top, blue band below) is the page
      background; the same dynamic fields as before are laid over the band. */
-  if (tpl.id === "classB") {
+  if (tpl.id !== "classA") {
     return `<div class="a4 cover-page cover-bg">
       <div class="cover-bg-text">
         <h1>${esc(tpl.docTitle)}</h1>
@@ -2527,7 +2528,7 @@ async function buildDocx() {
   // ---- Cover page ----
   /* Class A: same photo cover as the Review tab, in its own zero-margin section
      (built below). Other reports keep the plain logo cover. */
-  const photoCover = tpl.id === "classA" || tpl.id === "classB";
+  const photoCover = true;   // all four reports share the photo cover
   if (!photoCover) {
   if (logoBuf) {
     outer.push(new Paragraph({
@@ -3074,8 +3075,8 @@ async function photoCoverSection() {
   const W = 11906, H = 16838, IMG_H = 9800, BAND_H = 4400, SIDE = 740, BLUE = "88B6E0";
 
   let background;
-  if (tpl.id === "classB") {
-    // Class B uses the supplied page-sized image (cover-bg.jpg) as is.
+  if (tpl.id !== "classA") {
+    // Class B, Failed and DCU use the supplied page-sized image (cover-bg.jpg) as is.
     const res = await fetch("cover-bg.jpg");
     if (!res.ok) throw new Error("cover background image could not be loaded");
     background = new Uint8Array(await res.arrayBuffer());
@@ -3125,8 +3126,8 @@ async function photoCoverSection() {
       width: { size: W, type: WidthType.DXA },
       children: [
         new Paragraph({ spacing: { before: 0, after: 160 }, children: [white(tpl.docTitle, { bold: true, size: 92 })] }),
-        ...(tpl.id === "classB" ? [
-          // Class B keeps its own cover fields: date of issue, report number, site address.
+        ...(tpl.id !== "classA" ? [
+          // Class B / Failed / DCU: site address, report number, date of issue: date of issue, report number, site address.
           new Paragraph({ spacing: { before: 0, after: 80 }, children: [white(f.siteAddress || "Insert Address", { size: 32 })] }),
           new Paragraph({ spacing: { before: 0, after: 60 }, children: [white("Report Number: " + (f.reportNo || "Insert Report Number"), { size: 22 })] }),
           new Paragraph({ spacing: { before: 0, after: 0 }, children: [white("Date of Issue: " + (fmtDate(f.dateOfIssue) || "Insert Date of Issue"), { size: 22 })] })

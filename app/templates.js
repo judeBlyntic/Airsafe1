@@ -477,7 +477,7 @@ const TPL_FAILED = {
   subtitle: "Failed Clearance Record",
   docTitle: "ASBESTOS FAILED CLEARANCE INSPECTION RECORD",
   fileLabel: "Failed_Clearance_Inspection_Record",
-  accent: "#b23a2f",
+  accent: "#2563ab",
   cover: { fields: COMMON_COVER(false, false), reportFields: ["dateOfIssue"] },
   sections: [
     {
@@ -620,8 +620,8 @@ The asbestos removal area is not suitable for reoccupation or further works, and
       ]
     },
     { id: "appA", title: "APPENDIX A — Photographs", photos: true, blocks: [] },
-    { id: "appB", title: "APPENDIX B — Photographs", photos: true, attachments: true, blocks: [] },
-    { id: "appC", title: "APPENDIX C — Photographs", photos: true, attachments: true, blocks: [] }
+    { id: "appB", title: "APPENDIX B — Airborne Fibre Monitoring Reports", photos: true, attachments: true, blocks: [] },
+    { id: "appC", title: "APPENDIX C — Site Layout and Enclosure Diagram (ARCP Extract)", photos: true, attachments: true, blocks: [] }
   ]
 };
 
@@ -635,7 +635,7 @@ const TPL_DCU = {
   subtitle: "Mobile DCU Clearance",
   docTitle: "MOBILE DCU ASBESTOS CLEARANCE CERTIFICATE",
   fileLabel: "Mobile_DCU_Clearance_Certificate",
-  accent: "#0f766e",
+  accent: "#2563ab",
   cover: { fields: COMMON_COVER(true, true), reportFields: ["dateOfIssue", "workOrder", "arcpReviewed"] },
   sections: [
     {
@@ -779,8 +779,7 @@ While AirSafe carries out the work to the best of our ability, AirSafe shall hav
       ]
     },
     { id: "appA", title: "APPENDIX A — Photographs", photos: true, blocks: [] },
-    { id: "appB", title: "APPENDIX B — Photographs", photos: true, attachments: true, blocks: [] },
-    { id: "appC", title: "APPENDIX C — Photographs", photos: true, attachments: true, blocks: [] }
+    { id: "appB", title: "APPENDIX B — Airborne Fibre Monitoring Reports", photos: true, attachments: true, blocks: [] }
   ]
 };
 
