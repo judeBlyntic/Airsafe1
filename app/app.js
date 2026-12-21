@@ -56,6 +56,10 @@ function blankReport(templateId) {
       r.fields[b.choiceKey] = "yes"; r.fields[b.dateKey] = "";
       r.fields[b.key] = choiceText(b, "yes", "");
     }
+    if (b.type === "picklist") {   // tick-box list: text is built from the ticked options
+      r.fields[b.pickKey] = b.options.map(() => "1").join("");
+      r.fields[b.key] = pickText(b, r.fields[b.pickKey]);
+    }
     if (b.type === "fieldpair") b.keys.forEach(k => { if (!(k in r.fields)) r.fields[k] = ""; });
     if (b.type === "table") r.tables[b.key] = b.items.map(() => ({ verified: "", comments: "" }));
   }));
@@ -722,9 +726,16 @@ function outputBlocks(sec) {
   for (const b of (sec.blocks || [])) {
     if (b.type === "sub") skipping = !!(b.toggle && isBlockHidden(b.toggle));
     // a Yes/No "choice" block prints exactly like a plain text block
-    if (!skipping) out.push(b.type === "choice" ? { type: "text", key: b.key, rows: b.rows } : b);
+    if (!skipping) out.push((b.type === "choice" || b.type === "picklist") ? { type: "text", key: b.key, rows: b.rows } : b);
   }
   return out;
+}
+
+/* Tick-box list: the intro line plus a bullet for every ticked option. */
+function pickText(b, mask) {
+  const m = mask || b.options.map(() => "1").join("");
+  const lines = b.options.filter((_, i) => m[i] !== "0").map(o => "• " + o);
+  return ((b.intro ? b.intro + "\n" : "") + lines.join("\n")).trim();
 }
 
 /* Yes/No choice block: the paragraph for the chosen option, with the date filled in. */
@@ -949,6 +960,37 @@ function renderBlock(b) {
     });
     return grid;
   }
+  if (b.type === "picklist") {
+    const wrap = document.createElement("div");
+    wrap.className = "choice-block";
+    const list = document.createElement("div");
+    list.className = "pick-list";
+    const textField = renderBlock({ type: "text", key: b.key, rows: b.rows });
+    const ta = textField.querySelector("textarea");
+    const mask = () => { const m = report.fields[b.pickKey] || b.options.map(() => "1").join(""); return b.options.map((_, i) => m[i] === "0" ? "0" : "1").join(""); };
+    b.options.forEach((opt, i) => {
+      const lab = document.createElement("label");
+      lab.className = "pick-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = mask()[i] !== "0";
+      cb.addEventListener("change", () => {   // ticking rewrites the paragraph (still editable afterwards)
+        pushHistory();
+        const m = mask().split(""); m[i] = cb.checked ? "1" : "0";
+        report.fields[b.pickKey] = m.join("");
+        report.fields[b.key] = pickText(b, report.fields[b.pickKey]);
+        ta.value = report.fields[b.key];
+        autoGrow(ta);
+        scheduleSave();
+      });
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(" " + opt));
+      list.appendChild(lab);
+    });
+    wrap.appendChild(list);
+    wrap.appendChild(textField);
+    return wrap;
+  }
   if (b.type === "choice") {
     const wrap = document.createElement("div");
     wrap.className = "choice-block";
@@ -1144,7 +1186,7 @@ function grammarTargets() {
     let lastSub = "";
     (sec.blocks || []).forEach(b => {
       if (b.type === "sub") lastSub = b.text;
-      if (b.type === "text" || b.type === "sigtext" || b.type === "choice") {
+      if (b.type === "text" || b.type === "sigtext" || b.type === "choice" || b.type === "picklist") {
         const text = report.fields[b.key] || "";
         if (text.trim()) items.push({
           kind: "field", key: b.key,

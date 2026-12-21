@@ -717,20 +717,16 @@ IANZ Accredited Clearance Airborne Fibre Monitoring was conducted using the memb
     {
       id: "s5", defaultHidden: true, optionalLabel: "Include (failed only)", title: "5.0 REASON FOR FAILED CLEARANCE",
       blocks: [
-        { type: "text", key: "failReason", rows: 5, def:
-`The DCU does not meet clearance requirements due to: (DELETE REASONS THAT DON'T APPLY)
-• Presence of visible contamination
-• Incomplete decontamination
-• Airborne fibre concentrations exceeding the trace level` }
+        { type: "picklist", key: "failReason", pickKey: "failReasonPick", rows: 5,
+          intro: "The DCU does not meet clearance requirements due to:",
+          options: ["Presence of visible contamination", "Incomplete decontamination", "Airborne fibre concentrations exceeding the trace level"] }
       ]
     },
     {
       id: "s6", defaultHidden: true, optionalLabel: "Include (failed only)", title: "6.0 REQUIRED REMEDIAL ACTIONS",
       blocks: [
-        { type: "text", key: "remedialActions", rows: 4, def:
-`• Further cleaning of all internal DCU surfaces
-• Removal of all visible contamination
-• Re-testing following remediation` }
+        { type: "picklist", key: "remedialActions", pickKey: "remedialPick", rows: 4, intro: "",
+          options: ["Further cleaning of all internal DCU surfaces", "Removal of all visible contamination", "Re-testing following remediation"] }
       ]
     },
     {
