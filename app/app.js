@@ -2023,7 +2023,10 @@ function buildModelABase() {
         rows.push({ k: "th", cols: [b.itemHeader || "Item", b.verHeader || "Verified", "Comments"] });
         b.items.forEach((item, j) => {
           const r = (report.tables[b.key] || [])[j] || {};
-          rows.push({ k: "tr", cells: [item, getVerifiedText(r.verified), r.comments || ""], plain: !!b.verHeader });   // Yes/No findings: "Yes" is not good news, no green
+          const fd = tpl.id === "failed" || tpl.id === "dcu";   // Failed / DCU: Yes and No are coloured (green = good, red = bad)
+          const vText = getVerifiedText(r.verified);
+          const tone = fd && (vText === "Yes" || vText === "No") ? ((vText === "Yes") !== !!b.yesBad ? "good" : "bad") : "";
+          rows.push({ k: "tr", cells: [item, vText, r.comments || ""], plain: !!b.verHeader && !fd, tone });   // Yes/No findings: "Yes" is not good news, no green
         });
       }
     }
@@ -2112,7 +2115,7 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
       return `<div class="ca-row ca-p${cls}${at}><p${r.bullet ? ` class="r-bullet"` : ""}>${inner}</p></div>`;
     }
     case "th": return `<div class="ca-row ca-th g-s${at}><b class="c-item">${esc(r.cols[0])}</b><b>${esc(r.cols[1])}</b><b>${esc(r.cols[2])}</b></div>`;
-    default: return `<div class="ca-row ca-tr g-s${at}><span class="c-item">${esc(r.cells[0])}</span><span${r.cells[1] === "Yes" && !r.plain ? ` class="ca-yes"` : ""}>${esc(r.cells[1])}</span><span>${esc(r.cells[2])}</span></div>`;
+    default: return `<div class="ca-row ca-tr g-s${at}><span class="c-item">${esc(r.cells[0])}</span><span${r.tone ? ` class="ca-${r.tone === "good" ? "yes" : "no"}"` : (r.cells[1] === "Yes" && !r.plain ? ` class="ca-yes"` : "")}>${esc(r.cells[1])}</span><span>${esc(r.cells[2])}</span></div>`;
   }
 }
 function caSectionHtml(S) {
@@ -2734,7 +2737,7 @@ async function buildDocx() {
      Rows are cantSplit and chained with keepNext so a box never breaks mid-row and a title
      stays with its first lines. Colours: #88B6E0 heading bar / box edge, #CFE2F3 sub-item
      bars and table headers, #C9DDF2 thin row lines, #E2F0D9 for "Yes"; all text black. */
-  const CA = { blue: "88B6E0", pale: "CFE2F3", line: "C9DDF2", green: "E2F0D9" };
+  const CA = { blue: "88B6E0", pale: "CFE2F3", line: "C9DDF2", green: "E2F0D9", red: "F8D7D7" };
   const caBox = { style: BorderStyle.SINGLE, size: 8, color: CA.blue };
   const caThin = { style: BorderStyle.SINGLE, size: 4, color: CA.line };
   const caNone = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
@@ -2799,7 +2802,7 @@ async function buildDocx() {
       const margins = { top: 40, bottom: atBottom ? 100 : 40, left: 100, right: 100 };
       cells = [
         { paras: one(v[0], head), width: W[0] + W[1], span: 2, fill: head ? CA.pale : undefined, margins },
-        { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (v[1] === "Yes" && !r.plain ? CA.green : undefined), margins },
+        { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (r.tone ? (r.tone === "good" ? CA.green : CA.red) : (v[1] === "Yes" && !r.plain ? CA.green : undefined)), margins },
         { paras: one(v[2], head), width: W[3], fill: head ? CA.pale : undefined, margins }];
     }
     const vlines = grid === "s" && (r.k === "th" || r.k === "tr");

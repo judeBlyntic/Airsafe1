@@ -546,7 +546,7 @@ The Asbestos Removal Control Plan (ARCP), WorkSafe Notification, and associated 
       id: "s5", title: "5.0 FINDINGS",
       blocks: [
         { type: "text", key: "findingsIntro", rows: 1, def: "The following observations were recorded during the clearance inspection:" },
-        { type: "table", key: "t51", title: "5.1 Visual Inspection Findings", itemHeader: "Observation", verHeader: "Yes / No", items: [
+        { type: "table", key: "t51", yesBad: true, title: "5.1 Visual Inspection Findings", itemHeader: "Observation", verHeader: "Yes / No", items: [
           "Residual asbestos debris observed", "Incomplete removal of ACMs identified", "Contamination of work area observed",
           "Contamination of surrounding / transit areas identified", "Work area not adequately cleaned" ] },
         { type: "table", key: "t52", title: "5.2 Clearance Airborne Fibre Monitoring (if applicable)", itemHeader: "Observation", verHeader: "Yes / No", items: [
