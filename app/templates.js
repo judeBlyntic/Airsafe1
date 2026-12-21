@@ -551,18 +551,13 @@ The Asbestos Removal Control Plan (ARCP), WorkSafe Notification, and associated 
           "Contamination of surrounding / transit areas identified", "Work area not adequately cleaned" ] },
         { type: "table", key: "t52", title: "5.2 Clearance Airborne Fibre Monitoring (if applicable)", itemHeader: "Observation", verHeader: "Yes / No", items: [
           "Clearance airborne fibre monitoring undertaken (following surface disturbance testing)" ] },
-        { type: "text", key: "monitoringStatements", rows: 6, def:
-`Class B – Optional Airborne Fibre Monitoring Statements (Delete as Required)
-
-[DELETE IF NOT REQUIRED – Standard Class B Option]
-Clearance airborne fibre monitoring and surface disturbance testing were not undertaken as this was a non-friable (Class B) asbestos removal project and was not considered necessary.
-
-[DELETE IF NOT REQUIRED – Additional Verification Option]
-Clearance airborne fibre monitoring was undertaken following surface disturbance testing as an additional health and safety precaution measure.
-
-[DELETE IF NOT REQUIRED – Monitoring Failure Option]
-The laboratory analysis results of the airborne asbestos fibre monitoring, conducted using the membrane filter method in accordance with NOHSC:3003 (2005) and following WorkSafe New Zealand guidance, reported airborne fibre concentrations exceeding the trace level of 0.01 f/mL. As a result, the area does not meet the required health and safety clearance standards (refer to PROLAB Airborne Asbestos Monitoring Report in Appendix B).` },
-        { type: "sub", text: "5.3 Additional Comments" },
+        { type: "picklist", key: "monitoringStatements", pickKey: "monStatementsPick", plain: true, defaultMask: "100", rows: 5,
+          options: [
+            "Clearance airborne fibre monitoring and surface disturbance testing were not undertaken as this was a non-friable (Class B) asbestos removal project and was not considered necessary.",
+            "Clearance airborne fibre monitoring was undertaken following surface disturbance testing as an additional health and safety precaution measure.",
+            "The laboratory analysis results of the airborne asbestos fibre monitoring, conducted using the membrane filter method in accordance with NOHSC:3003 (2005) and following WorkSafe New Zealand guidance, reported airborne fibre concentrations exceeding the trace level of 0.01 f/mL. As a result, the area does not meet the required health and safety clearance standards (refer to PROLAB Airborne Asbestos Monitoring Report in Appendix B)."
+          ] },
+        { type: "sub", text: "5.3 Additional Comments", toggle: "additionalComments" },
         { type: "text", key: "additionalComments", rows: 5, def:
 `Provide specific details of failed areas, including locations and extent of contamination:
 • [INSERT DETAILS]
@@ -585,13 +580,9 @@ As a result, the asbestos removal area does not meet the requirements for cleara
     {
       id: "s7", title: "7.0 REQUIRED REMEDIAL ACTIONS",
       blocks: [
-        { type: "text", key: "remedialActions", rows: 6, def:
-`The following actions must be completed prior to any re-inspection:
-• Removal of all remaining ACMs
-• Thorough cleaning of all affected areas
-• Removal of all visible asbestos debris
-• Decontamination of surrounding and transit areas
-• Any additional remedial actions as required` }
+        { type: "picklist", key: "remedialActions", pickKey: "remedialPick", rows: 6,
+          intro: "The following actions must be completed prior to any re-inspection:\n",
+          options: ["Removal of all remaining ACMs", "Thorough cleaning of all affected areas", "Removal of all visible asbestos debris", "Decontamination of surrounding and transit areas", "Any additional remedial actions as required"] }
       ]
     },
     {

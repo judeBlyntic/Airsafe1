@@ -57,7 +57,7 @@ function blankReport(templateId) {
       r.fields[b.key] = choiceText(b, "yes", "");
     }
     if (b.type === "picklist") {   // tick-box list: text is built from the ticked options
-      r.fields[b.pickKey] = b.options.map(() => "1").join("");
+      r.fields[b.pickKey] = b.defaultMask || b.options.map(() => "1").join("");
       r.fields[b.key] = pickText(b, r.fields[b.pickKey]);
     }
     if (b.type === "fieldpair") b.keys.forEach(k => { if (!(k in r.fields)) r.fields[k] = ""; });
@@ -733,7 +733,8 @@ function outputBlocks(sec) {
 
 /* Tick-box list: the intro line plus a bullet for every ticked option. */
 function pickText(b, mask) {
-  const m = mask || b.options.map(() => "1").join("");
+  const m = mask || b.defaultMask || b.options.map(() => "1").join("");
+  if (b.plain) return b.options.filter((_, i) => m[i] !== "0").join("\n\n");   // whole paragraphs, no bullets
   const lines = b.options.filter((_, i) => m[i] !== "0").map(o => "• " + o);
   return ((b.intro ? b.intro + "\n" : "") + lines.join("\n")).trim();
 }
@@ -967,7 +968,7 @@ function renderBlock(b) {
     list.className = "pick-list";
     const textField = renderBlock({ type: "text", key: b.key, rows: b.rows });
     const ta = textField.querySelector("textarea");
-    const mask = () => { const m = report.fields[b.pickKey] || b.options.map(() => "1").join(""); return b.options.map((_, i) => m[i] === "0" ? "0" : "1").join(""); };
+    const mask = () => { const m = report.fields[b.pickKey] || b.defaultMask || b.options.map(() => "1").join(""); return b.options.map((_, i) => m[i] === "0" ? "0" : "1").join(""); };
     b.options.forEach((opt, i) => {
       const lab = document.createElement("label");
       lab.className = "pick-item";
@@ -1928,6 +1929,10 @@ function tieShortTextBoxes(model) {
     const its = S.items || [];
     for (let i = 1; i < its.length; i++) {
       const prev = its[i - 1], it = its[i];
+      if (prev.type === "box" && it.type === "box" && !it.page && prev.rows.length <= 2 && prev.rows.every(r => r.k === "p")) {   // an intro line stays with the box it introduces
+        prev.keepNextBox = true; it.keepGap = true;
+        prev.rows[prev.rows.length - 1].keep = true;
+      }
       if (prev.type === "box" && it.type === "box" && !it.page && it.rows.length <= 3 && it.rows.every(r => r.k === "p") && prev.rows.length) {
         prev.keepNextBox = true; it.keepGap = true;
         prev.rows[prev.rows.length - 1].keep = true;
@@ -2088,7 +2093,7 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
 function caSectionHtml(S) {
   // 2.0 / 3.0 (flow) follow the previous section after a gap; the pager decides whether they fit.
   let h = S.flow
-    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""}${S.pair ? ` data-pair="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
+    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-sid="${esc(S.id)}" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""}${S.pair ? ` data-pair="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
     : `<div class="ca-bar" data-newpage="1" data-kwn="1">${esc(S.title)}</div>`;
   S.items.forEach((it, i) => {
     if (it.type === "box") {
@@ -2199,6 +2204,10 @@ function measureBoxSplits(modelA) {
       Object.keys(here).forEach(b => (rowsOn[b] = rowsOn[b] || []).push(here[b]));
     });
     modelA.forEach(S => S.items.forEach(it => { if (it.type === "box") it.splits = rowsOn[it.bx] || null; }));
+    // sections whose heading the Review put at the top of a page (the Word file must break there too)
+    const tops = new Set();
+    pages.forEach(p => { const k = p.content.firstElementChild; if (k && k.dataset && k.dataset.sid) tops.add(k.dataset.sid); });
+    modelA.forEach(S => { S.startsPage = tops.has(S.id); });
   } finally { host.remove(); }
 }
 
@@ -2806,7 +2815,7 @@ async function buildDocx() {
     /* A main section starts a new page, except 2.0 and 3.0 (flow): they follow 12pt below the
        previous section and are kept together, so Word moves them to a new page only when the
        whole section does not fit. Boxes sit 6.5pt apart. */
-    const out = first ? [] : [S.flow ? caSpacer(240, !!S.pairTail) : pageCarrier()];
+    const out = first ? [] : [S.flow && !(S.startsPage && (tpl.id === "failed" || tpl.id === "dcu")) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
     out.push(caHeadBar(S.title), caSpacer(130, true));
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
