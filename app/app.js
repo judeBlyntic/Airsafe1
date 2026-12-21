@@ -1379,7 +1379,48 @@ function loadPdfJs() {
   }
   return pdfjsReady;
 }
-async function renderPdfPages(file) {
+/* Cuts the blank paper border off a rendered page (a lab certificate has about a centimetre of it
+   all round), leaving a small even margin, so the content can be shown larger on the report page.
+   A page that is nearly empty is left as it is. */
+function trimCanvas(canvas, margin = 14) {
+  const { width: w, height: h } = canvas;
+  const d = canvas.getContext("2d").getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
+      if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return canvas;
+  x0 = Math.max(0, x0 - margin); y0 = Math.max(0, y0 - margin);
+  x1 = Math.min(w - 1, x1 + margin); y1 = Math.min(h - 1, y1 + margin);
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+  if (cw * ch < w * h * 0.25) return canvas;
+  const out = document.createElement("canvas");
+  out.width = cw; out.height = ch;
+  const ctx = out.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cw, ch);
+  ctx.drawImage(canvas, x0, y0, cw, ch, 0, 0, cw, ch);
+  return out;
+}
+function trimPageImage(dataUrl) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0);
+      const t = trimCanvas(c);
+      resolve(t === c ? dataUrl : t.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+async function renderPdfPages(file, trim) {
   const lib = await loadPdfJs();
   const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
   const pages = [], pageSizes = [];
@@ -1394,10 +1435,11 @@ async function renderPdfPages(file) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    pages.push(canvas.toDataURL("image/jpeg", 0.82));
-    pageSizes.push([canvas.width, canvas.height]);
+    const out = trim ? trimCanvas(canvas) : canvas;
+    pages.push(out.toDataURL("image/jpeg", 0.85));
+    pageSizes.push([out.width, out.height]);
   }
-  return { pages, pageSizes, pageCount: pdf.numPages };
+  return { pages, pageSizes, pageCount: pdf.numPages, trimmed: !!trim };
 }
 
 fileInput.addEventListener("change", async () => {
@@ -1419,7 +1461,7 @@ fileInput.addEventListener("change", async () => {
         : await readFileAsDataURL(file);
       const item = { name: file.name, kind, size: file.size, data, comment: "" };
       if (kind === "pdf") {
-        Object.assign(item, await renderPdfPages(file));
+        Object.assign(item, await renderPdfPages(file, secId === "appB"));   // Appendix B lab certificates: blank border cut off
         if (item.pageCount > MAX_PDF_PAGES) {
           alert(`${file.name} has ${item.pageCount} pages. Only the first ${MAX_PDF_PAGES} are loaded into the report.`);
         }
@@ -1674,8 +1716,8 @@ function buildReviewContent() {
     if (fitPageOpen && !(nextSec && FIT_PAGE_RE.test(nextSec.title))) { html += `</div>`; fitPageOpen = false; }
     // Class A/B Appendix C: one picture per page, as large as the page allows.
     const fullPics = isBoxTpl() && sec.id === "appC";
-    let fullN = 0;
-    const fullPic = (src, label, note) => `<div class="r-photo-full"><img src="${src}" alt="${esc(label)}" style="height:${fullN++ ? 860 : 780}px">${note ? `<div class="r-photo-cap"><b>${esc(label)}:</b> ${esc(note)}</div>` : ""}</div>`;
+    // Every Appendix C picture (the site plan) has a page of its own and a 1.25pt black frame.
+    const fullPic = (src, label, note) => `<div class="r-photo-full r-site"><img src="${src}" alt="${esc(label)}" data-h="860" style="height:860px">${note ? `<div class="r-photo-cap"><b>${esc(label)}:</b> ${esc(note)}</div>` : ""}</div>`;
     const hasFiles = isBoxTpl() && sec.attachments && (report.attachments[sec.id] || []).length;
     if (sec.photos) {
       const photos = report.photos[sec.id] || [];
@@ -1710,14 +1752,14 @@ function buildReviewContent() {
                 <div class="r-photo-comment"><b>${esc(a.name)}:</b> ${esc(a.comment || "")}</div>
               </div>`;
           } else if (a.pages && a.pages.length) {
-            // the file name stays on the same page as the file's first page
-            html += `<div class="r-attach-entry" data-kwn="1"><b>${esc(a.name)}</b>${a.comment ? ` — ${esc(a.comment)}` : ""}</div>`;
+            // the file name is not printed, only a comment if there is one (it stays with the first page)
+            if (a.comment) html += `<div class="r-attach-entry" data-kwn="1">${esc(a.comment)}</div>`;
             a.pages.forEach((src, n) => {
               // Sized from the stored dimensions, not the image: the paginator measures
               // before the picture has decoded. At most 800px tall so it fits one page
               // (760px for the first page, which shares it with the title and the file name).
               const [w, h] = (a.pageSizes || [])[n] || [1240, 1754];
-              html += `<div class="r-pdf-page"><img src="${src}" alt="${esc(a.name)} page ${n + 1}" style="aspect-ratio:${w}/${h};width:min(100%,${Math.round((n ? 800 : 760) * w / h)}px)"></div>`;
+              html += `<div class="r-pdf-page${sec.id === "appC" ? " r-site" : ""}"><img src="${src}" alt="${esc(a.name)} page ${n + 1}" style="aspect-ratio:${w}/${h};width:min(100%,${Math.round((n || !a.comment ? 800 : 760) * w / h)}px)"></div>`;
             });
           } else {
             html += `
@@ -1749,6 +1791,11 @@ function fmtTime12(t) {
 }
 
 function buildModelA() {
+  const model = buildModelABase();
+  chooseBoxPads(model);
+  return model;
+}
+function buildModelABase() {
   const f = report.fields;
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
@@ -1826,11 +1873,45 @@ function buildModelA() {
   });
 }
 
+/* The blank line above the first and below the last paragraph of a text box (S.pad = 1 is a full
+   line, as in 6.0). It must never change the layout: it is used only where the report still
+   breaks across pages exactly as it does without it, and shrunk (or left out) where a page is full. */
+function chooseBoxPads(model) {
+  const body = model.filter(S => !S.isApp);
+  const layout = () => {
+    const host = document.createElement("div");
+    host.className = "review-doc"; host.dataset.fmt = "A";
+    host.style.cssText = "position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;";
+    host.style.setProperty("--accent", tpl.accent);
+    const wrap = document.createElement("div"); host.appendChild(wrap); document.body.appendChild(host);
+    try {
+      const temp = document.createElement("div");
+      temp.innerHTML = body.map(caSectionHtml).join("");
+      const ord = {}; let n = 0;
+      body.forEach(S => S.items.forEach(it => { if (it.type === "box") ord[it.bx] = n++; }));
+      return paginateA(Array.from(temp.children), wrap, report.fields).map(p =>
+        Array.from(p.content.children).map(k => k.dataset.box ? "b" + ord[k.dataset.box] : (k.className.split(" ")[0] + (k.classList.contains("ca-bar") ? ":" + k.textContent : ""))).join(",")
+      ).join("|");
+    } finally { host.remove(); }
+  };
+  try {
+    body.forEach(S => { S.pad = 0; });
+    const base = layout();
+    body.forEach(S => { S.pad = 1; });
+    if (layout() === base) return;                       // full spacing everywhere: nothing moves
+    body.forEach(S => { S.pad = 0; });
+    body.forEach(S => {                                  // section by section: the most that still fits
+      for (const v of [1, 0.66, 0.33]) { S.pad = v; if (layout() === base) return; }
+      S.pad = 0;
+    });
+  } catch (e) { console.warn("box spacing check skipped", e); body.forEach(S => { S.pad = 0; }); }
+}
+
 let caBoxSeq = 0;
 /* `edge` = "ca-top" / "ca-bottom" for a box's first and last row, set here so the pager measures
    the box edges; the pager adds them again only where a box is cut by a page end. */
-function caRowHtml(r, grid, bx, edge = "") {
-  const at = `${edge}" data-box="${bx}"${r.keep ? ` data-kwn="1"` : ""}`;   // closes the class attribute
+function caRowHtml(r, grid, bx, edge = "", pad = 1) {
+  const at = `${edge}" data-box="${bx}" style="--pad:${pad}"${r.keep ? ` data-kwn="1"` : ""}`;   // closes the class attribute
   const lines = t => caLines(t).map(l => `<p>${esc(l)}</p>`).join("");
   switch (r.k) {
     case "date": return `<div class="ca-row ca-date g-n${at}><div class="c-ld"><b>${esc(r.l)}:</b> ${esc(r.lv)}</div><div class="c-rv"><b>${esc(r.r)}:</b> ${esc(r.rv)}</div></div>`;
@@ -1838,7 +1919,7 @@ function caRowHtml(r, grid, bx, edge = "") {
     case "bar": return `<div class="ca-row ca-sb g-${grid}${at}><span class="c-num">${esc(r.num)}</span><b class="c-tit">${esc(r.title)}</b></div>`;
     case "p": {
       // bullets: the mark, a fixed gap, then the text with a hanging indent
-      const cls = (r.first ? " p-first" : (r.bullet ? " p-bul" : "")) + (r.tight ? " p-tight" : "");
+      const cls = (r.first ? " p-first" : (r.bullet ? " p-bul" : "")) + (r.tight ? " p-tight" : "") + (grid === "s" ? " ca-gs" : "");
       const inner = r.bullet ? `<span class="r-bl">•</span>${esc(r.text.trim().replace(/^•\s*/, ""))}` : (r.text ? esc(r.text) : "&nbsp;");
       return `<div class="ca-row ca-p${cls}${at}><p${r.bullet ? ` class="r-bullet"` : ""}>${inner}</p></div>`;
     }
@@ -1854,8 +1935,9 @@ function caSectionHtml(S) {
   S.items.forEach((it, i) => {
     if (it.type === "box") {
       const bx = "b" + (++caBoxSeq), last = it.rows.length - 1;
+      it.bx = bx;   // lets the Word export find out which page each row landed on
       h += `<div class="ca-gap"${i ? "" : ` data-kwn="1"`}${it.page ? ` data-newpage="1"` : ""}></div>`;
-      h += it.rows.map((r, ri) => caRowHtml(r, it.grid, bx, (ri ? "" : " ca-top") + (ri === last ? " ca-bottom" : ""))).join("");
+      h += it.rows.map((r, ri) => caRowHtml(r, it.grid, bx, (ri ? "" : " ca-top") + (ri === last ? " ca-bottom" : ""), S.pad == null ? 1 : S.pad)).join("");
     }
     else if (it.type === "sigh") h += `<h3 class="ca-sigh" data-kwn="1">${esc(it.text)}</h3>`;
     else h += `<div class="r-sigrow"${i < S.items.length - 1 ? ` data-kwn="1"` : ""}><div class="r-sigtext">${paras(it.text)}</div><img class="r-signature" src="signature-v2.png" alt="Signature"></div>`;   // the two sign-offs stay together
@@ -1870,8 +1952,12 @@ function paginateA(queue, wrap, f) {
   const pages = [];
   const addPage = () => { const p = newBodyPage(wrap, f); pages.push(p); return p; };
   let cur = addPage();
+  let afterAppTitle = false;
   queue.forEach((el, qi) => {
     if (el.dataset.newpage && cur.content.children.length) cur = addPage();
+    // An appendix title page stands alone: the photos, lab certificates or site plan start on the next page.
+    if (afterAppTitle && el.tagName !== "P" && cur.content.children.length) cur = addPage();
+    afterAppTitle = el.classList.contains("ca-app");
     // A flowing section (2.0, 3.0) stays on this page only if all of it fits; else it starts a new page.
     if (el.dataset.flow && cur.content.children.length) {
       const group = [el];
@@ -1905,6 +1991,33 @@ function paginateA(queue, wrap, f) {
     });
   });
   return pages;
+}
+
+/* The Word file has to close each box where a page ends, as the Review does. Word cannot
+   do that by itself (a table row that carries on to the next page has no bottom or top line),
+   so the Review's pager is run off-screen and each box is told which rows land on which page
+   (box.splits = rows per page). The Word export then cuts the box there into closed boxes. */
+function measureBoxSplits(modelA) {
+  const host = document.createElement("div");
+  host.className = "review-doc";
+  host.dataset.fmt = "A";
+  host.style.cssText = "position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;";
+  host.style.setProperty("--accent", tpl.accent);
+  const wrap = document.createElement("div");
+  host.appendChild(wrap);
+  document.body.appendChild(host);
+  try {
+    const temp = document.createElement("div");
+    temp.innerHTML = modelA.filter(S => !S.isApp).map(caSectionHtml).join("");
+    const pages = paginateA(Array.from(temp.children), wrap, report.fields);
+    const rowsOn = {};   // box id -> rows on each page it appears on
+    pages.forEach(p => {
+      const here = {};
+      Array.from(p.content.children).forEach(k => { if (k.dataset.box) here[k.dataset.box] = (here[k.dataset.box] || 0) + 1; });
+      Object.keys(here).forEach(b => (rowsOn[b] = rowsOn[b] || []).push(here[b]));
+    });
+    modelA.forEach(S => S.items.forEach(it => { if (it.type === "box") it.splits = rowsOn[it.bx] || null; }));
+  } finally { host.remove(); }
 }
 
 function newBodyPage(wrap, f) {
@@ -1980,6 +2093,7 @@ function renderReview() {
     const coverA = doc.querySelector(".cover-page .page-foot span");
     if (coverA) coverA.textContent = `Page 1 of ${totalA}`;
     pagesA.forEach((p, i) => { p.foot.textContent = `Page ${i + 2} of ${totalA}`; });
+    frameSitePlans(doc);
     fitReviewScale();
     return;
   }
@@ -2138,6 +2252,20 @@ function renderReview() {
   fitReviewScale();
 }
 
+/* Site plan pictures (Appendix C) get a 1.25pt black frame that follows the picture itself,
+   not the page-wide box it is drawn in, so each one is sized to its own shape once decoded. */
+function frameSitePlans(doc) {
+  doc.querySelectorAll(".r-photo-full.r-site img").forEach(img => {
+    const fit = () => {
+      if (!img.naturalWidth) return;
+      const k = Math.min(img.parentElement.clientWidth / img.naturalWidth, (+img.dataset.h || 860) / img.naturalHeight);
+      img.style.width = Math.round(img.naturalWidth * k) + "px";
+      img.style.height = Math.round(img.naturalHeight * k) + "px";
+    };
+    if (img.decode) img.decode().then(fit, () => {}); else if (img.complete) fit(); else img.addEventListener("load", fit);
+  });
+}
+
 function fitReviewScale() {
   const doc = document.getElementById("reviewDoc");
   const wrap = document.getElementById("pagesWrap");
@@ -2247,6 +2375,8 @@ async function buildDocx() {
   try { headLogoBuf = await fetch("header-logo.png").then(r => r.arrayBuffer()); } catch (e) { /* logo optional */ }
   // 1.5pt black line around appendix photos
   const photoOutline = { type: "solidFill", solidFillType: "rgb", value: "000000", width: 19050 };
+  // 1.25pt black frame around every site plan (Appendix C): 1pt = 12700 EMU
+  const sitePlanOutline = { type: "solidFill", solidFillType: "rgb", value: "000000", width: 15875 };
   let sigBuf = null;
   try { sigBuf = await fetch("signature-v2.png").then(r => r.arrayBuffer()); } catch (e) { /* signature optional */ }
 
@@ -2410,7 +2540,9 @@ async function buildDocx() {
     borders: { top: o.top, bottom: o.bottom, left: o.left, right: o.right },
     children
   });
-  const caRow = (r, grid, top, bottom, force) => {
+  /* Inner spacing, the same on every box as in 6.0: 9pt clear of the box sides (the first and last
+     cell of each row), and a little more room above the first row and below the last. */
+  const caRow = (r, grid, top, bottom, force, atTop, atBottom, pad = 1) => {
     const W = grid === "s" ? CA_S : CA_N, keep = r.keep || force;
     const one = (s, bold) => [caPara([caRun(s, bold)], keep)];
     let cells;
@@ -2426,20 +2558,27 @@ async function buildDocx() {
       { paras: one(r.title, true), width: CA_W - W[0], span: W.length - 1, fill: CA.pale }];
     else if (r.k === "p") cells = [{
       /* Justified, 9pt clear of the box sides and 6pt below a title bar. Bullets hang 0.5cm in
-         and sit 3pt apart, starting 3pt under the line that introduces them (same as the Review). */
-      paras: [new Paragraph({
+         and sit 3pt apart, starting 3pt under the line that introduces them (same as the Review).
+         Text boxes get one blank line above the first paragraph and below the last, as in 6.0
+         (not the stage tables 4.2.x, which have to share one page). */
+      paras: [
+        ...(grid !== "s" && pad > 0 && (r.first || atTop) ? [new Paragraph({ keepNext: true, spacing: { before: 0, after: 0, line: Math.round(224 * pad), lineRule: "exact" }, children: [new TextRun({ text: "", size: 16 })] })] : []),
+        new Paragraph({
         keepNext: !!keep, alignment: AlignmentType.JUSTIFIED,
         indent: r.bullet ? { left: 567, hanging: 283 } : undefined,
-        spacing: { before: 0, after: r.bullet || r.tight ? 60 : 120, line: 276 },
+        spacing: { before: 0, after: grid !== "s" && pad > 0 && atBottom ? 0 : ((r.bullet || r.tight) ? 60 : 120), line: 276 },
         children: [caRun(r.bullet ? "•\t" + r.text.trim().replace(/^•\s*/, "") : r.text)]
-      })],
+        }),
+        ...(grid !== "s" && pad > 0 && atBottom ? [new Paragraph({ spacing: { before: 0, after: 0, line: Math.round(224 * pad), lineRule: "exact" }, children: [new TextRun({ text: "", size: 16 })] })] : [])
+      ],
       width: CA_W, span: W.length,
-      margins: { top: r.first ? 120 : (r.bullet ? 0 : 60), bottom: r.tight ? 0 : 60, left: 180, right: 180 }
+      // with the 8pt blank line above/below, no other space is added there
+      margins: { top: grid !== "s" && pad > 0 && (r.first || atTop) ? 0 : (r.first ? 120 : (r.bullet ? 0 : 60)), bottom: r.tight || (grid !== "s" && pad > 0 && atBottom) ? 0 : 60, left: 180, right: 180 }
     }];
     else {
       const head = r.k === "th", v = head ? r.cols : r.cells;
       // 2pt (not 3pt) above and below: makes up for the gaps between the stage boxes, so 4.2.1-4.2.4 still share a page
-      const margins = { top: 40, bottom: 40, left: 100, right: 100 };
+      const margins = { top: 40, bottom: atBottom ? 100 : 40, left: 100, right: 100 };
       cells = [
         { paras: one(v[0], head), width: W[0] + W[1], span: 2, fill: head ? CA.pale : undefined, margins },
         { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (v[1] === "Yes" && !r.plain ? CA.green : undefined), margins },
@@ -2447,19 +2586,26 @@ async function buildDocx() {
     }
     const vlines = grid === "s" && (r.k === "th" || r.k === "tr");
     return new TableRow({ cantSplit: true, children: cells.map((c, ci) => caCell(c.paras, c.width, {
-      span: c.span, fill: c.fill, margins: c.margins, top, bottom,
+      span: c.span, fill: c.fill, top, bottom,
+      margins: (m => ({
+        ...m,
+        left: ci === 0 ? Math.max(m.left, 180) : m.left,
+        right: ci === cells.length - 1 ? Math.max(m.right, 180) : m.right,
+        top: atTop && r.k === "n" ? Math.max(m.top, 120) : m.top,
+        bottom: atBottom && r.k === "n" ? Math.max(m.bottom, 120) : m.bottom
+      }))(c.margins || { top: 60, bottom: 60, left: 100, right: 100 }),
       left: ci === 0 ? caBox : (vlines ? caThin : caNone),
       right: ci === cells.length - 1 ? caBox : (vlines ? caThin : caNone)
     })) });
   };
   // keepAll: every row stays with the next one; keepLast: so does the box's last row (with what follows)
-  const caBoxTable = (box, keepAll, keepLast) => {
+  const caBoxTable = (box, keepAll, keepLast, pad = 1) => {
     // a thin line above number rows and table rows; none above title bars or paragraph rows
     const tops = box.rows.map((r, i) => i === 0 ? caBox : (r.k === "n" || r.k === "tr" || r.k === "th" ? caThin : caNone));
     const last = box.rows.length - 1;
     return new Table({
       ...caTableOpts(box.grid === "s" ? CA_S : CA_N),
-      rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === last ? caBox : tops[i + 1], keepAll && (i < last || keepLast)))
+      rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === last ? caBox : tops[i + 1], keepAll && (i < last || keepLast), i === 0, i === last, pad))
     });
   };
   const caHeadBar = (title) => new Table({
@@ -2482,7 +2628,17 @@ async function buildDocx() {
     S.items.forEach((it, i) => {
       if (it.type === "box") {
         if (i) out.push(it.page ? pageCarrier() : caSpacer(130, S.flow));
-        out.push(caBoxTable(it, S.flow, i !== lastBox));
+        if (it.splits && it.splits.length > 1 && it.splits.reduce((a, b) => a + b, 0) === it.rows.length) {
+          /* The box runs over a page end: draw one closed box per page (bottom line on the
+             page it leaves, top line on the page it continues on). */
+          let at = 0;
+          it.splits.forEach((n, ci) => {
+            const lastPart = ci === it.splits.length - 1;
+            if (ci) out.push(pageCarrier());
+            out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, S.flow, lastPart ? i !== lastBox : false, S.pad));
+            at += n;
+          });
+        } else out.push(caBoxTable(it, S.flow, i !== lastBox, S.pad));
       }
       else if (it.type === "sigh") out.push(new Paragraph({ keepNext: true, spacing: { before: 180, after: 60, line: 276 }, children: [caRun(it.text, true)] }));
       else { const more = i < S.items.length - 1; out.push(sigRow(it.text, true, more), caSpacer(120, more)); }   // compact, and the two sign-offs stay together
@@ -2504,7 +2660,8 @@ async function buildDocx() {
       width: { size: w, type: WidthType.DXA }, margins, children: [para],
       borders: { top: caNone, bottom: caNone, left: caNone, right: caNone }
     });
-    const out = photoN ? [photoN % 3 ? caSpacer(240, false) : pageCarrier()] : [];
+    // the first picture starts on the page after the appendix title page
+    const out = [photoN && photoN % 3 ? caSpacer(240, false) : pageCarrier()];
     out.push(new Table({ ...caTableOpts([LW, RW]), rows: [new TableRow({ cantSplit: true, children: [
       // single line spacing: at the document's 1.15 the picture's line would be 15% taller than the picture
       cell(LW, { top: 30, bottom: 30, left: 30, right: 0 }, new Paragraph({ spacing: { before: 0, after: 0, line: 240 }, children: [new ImageRun({
@@ -2521,16 +2678,18 @@ async function buildDocx() {
   /* Class A/B Appendix C: one picture per page, scaled up or down to fill it (the first one
      shares its page with the appendix title). Same limits as the Review. */
   const caFullPhoto = (bytes, dims, label, note, name) => {
-    const k = Math.min(650 / dims.w, (photoN ? 860 : 780) / dims.h);
-    const out = photoN ? [pageCarrier()] : [];
+    // every picture, the first included, has a page of its own (the title stands alone on its cover page)
+    const k = Math.min(650 / dims.w, 860 / dims.h);
+    const out = [pageCarrier()];
     out.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: !!note, spacing: { before: 0, after: 80, line: 240 }, children: [new ImageRun({
-      type: "jpg", data: bytes, transformation: { width: Math.round(dims.w * k), height: Math.round(dims.h * k) },
+      type: "jpg", data: bytes, outline: sitePlanOutline, transformation: { width: Math.round(dims.w * k), height: Math.round(dims.h * k) },
       altText: { title: label, description: note || "", name } })] }));
     if (note) out.push(caPara([caRun(label + ": ", true), caRun(note)]));
     photoN++;
     return out;
   };
   const modelA = A ? buildModelA() : null;
+  if (modelA) { try { measureBoxSplits(modelA); } catch (e) { console.warn("box page split skipped", e); } }
 
   const sections = getRenumberedSections();
   for (let si = 0; si < sections.length; si++) {
@@ -2684,26 +2843,31 @@ async function buildDocx() {
               ]
             }));
           } else if (a.pages && a.pages.length) {
-            children.push(new Paragraph({
-              keepNext: true,   // the file name stays with the file's first page
-              spacing: { after: 120 },
-              children: [
-                new TextRun({ text: a.name, bold: true, size: BODY, color: INK, font: docFont() }),
-                ...(a.comment ? [new TextRun({ text: " — " + a.comment, size: BODY, font: docFont() })] : [])
-              ]
+            /* The file name is not printed (the lab certificate or plan speaks for itself); only a
+               comment, if the assessor wrote one. Each file starts on a page of its own, so the
+               first one follows the appendix title page rather than sharing it. */
+            if (A) children.push(pageCarrier());
+            if (a.comment) children.push(new Paragraph({
+              keepNext: true, spacing: { after: 120 },
+              children: [new TextRun({ text: a.comment, size: BODY, font: docFont() })]
             }));
+            else if (!A) children.push(new Paragraph({ keepNext: true, spacing: { after: 120 }, children: [new TextRun({ text: a.name, bold: true, size: BODY, color: INK, font: docFont() })] }));
             for (let n = 0; n < a.pages.length; n++) {
-              const dims = await imageDims(a.pages[n]);
-              // 780px high leaves room for the appendix title above the first page
-              const k = Math.min(1, (framed ? 600 : 640) / dims.w, (n ? 780 : 740) / dims.h);   // first page shares its page with the title and file name
+              // Appendix B: cut the blank border off (files attached before this was added are done here),
+              // then fill the page: 650 x 900 px is the most the page body allows.
+              const pageData = sec.id === "appB" && !a.trimmed ? await trimPageImage(a.pages[n]) : a.pages[n];
+              const dims = await imageDims(pageData);
+              const k = Math.min(sec.id === "appB" ? 650 / dims.w : Math.min(1, 640 / dims.w), ((n || !a.comment) ? 900 : 860) / dims.h);
               children.push(new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { before: 0, after: 120, line: 240 },
-                children: [new ImageRun({ type: "jpg", data: dataUrlToBytes(a.pages[n]),
+                children: [new ImageRun({ type: "jpg", data: dataUrlToBytes(pageData),
+                  ...(sec.id === "appC" ? { outline: sitePlanOutline } : {}),   // site plan: 1.25pt frame
                   transformation: { width: Math.round(dims.w * k), height: Math.round(dims.h * k) },
                   altText: { title: `${a.name} page ${n + 1}`, description: a.comment || "", name: `attach${i + 1}p${n + 1}` } })]
               }));
             }
+            photoN = 0;   // whatever follows starts on a new page
           } else {
             /* A Word document (or a PDF attached before pages were rendered) can't
                be embedded as readable pages, so it is listed by name instead. */

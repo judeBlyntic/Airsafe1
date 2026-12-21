@@ -745,6 +745,9 @@ input:focus, select:focus, textarea:focus {
 .review-doc .r-pdf-page { text-align: center; margin: 6px 0; break-inside: avoid; }
 .review-doc .r-photo-full img { display: block; width: 100%; object-fit: contain; object-position: top; }
 .review-doc .r-photo-cap { margin-top: 6px; text-align: left; }
+/* site plan (Appendix C): 1.25pt black frame around the picture */
+.review-doc .r-photo-full.r-site img { margin: 0 auto; object-fit: fill; border: 1.25pt solid #000; box-sizing: border-box; }
+.review-doc .r-pdf-page.r-site img { border: 1.25pt solid #000; box-sizing: border-box; }
 .review-doc .r-pdf-page img { height: auto; border: 1px solid var(--line); }
 .review-doc .r-photo-img-wrap {
   flex: 0 0 45%;
@@ -1057,11 +1060,20 @@ input:focus, select:focus, textarea:focus {
 /* Paragraphs: justified, 9pt clear of the box sides, 6pt below a title bar or page top.
    Bullets hang 0.5cm in, 3pt apart, starting 3pt under the line that introduces them. */
 .review-doc[data-fmt="A"] .ca-row.ca-p { padding: 4px 12px; }
+/* every box: 9pt clear of the sides, as in 6.0, and a little more room above the first and below the last row */
+.review-doc[data-fmt="A"] .ca-row:not(.ca-p) > :first-child { padding-left: 12px; }
+.review-doc[data-fmt="A"] .ca-row:not(.ca-p) > :last-child { padding-right: 12px; }
+.review-doc[data-fmt="A"] .ca-row.ca-nr.ca-top > * { padding-top: 8px; }
+.review-doc[data-fmt="A"] .ca-row.ca-nr.ca-bottom > * { padding-bottom: 8px; }
+.review-doc[data-fmt="A"] .ca-row.ca-tr.ca-bottom > * { padding-bottom: 6.67px; }
 .review-doc[data-fmt="A"] .ca-p p { text-align: justify; white-space: normal; }
 .review-doc[data-fmt="A"] .ca-p.p-tight { padding-bottom: 0; }
 .review-doc[data-fmt="A"] .ca-p.p-tight p { margin-bottom: 4px; }
 .review-doc[data-fmt="A"] .ca-p.p-bul { padding-top: 0; }
 .review-doc[data-fmt="A"] .ca-p.p-first, .review-doc[data-fmt="A"] .ca-p.ca-top { padding-top: 8px; }
+/* text boxes: one blank line (as in 6.0) above the first paragraph and below the last; not the stage tables */
+.review-doc[data-fmt="A"] .ca-p:not(.ca-gs).p-first, .review-doc[data-fmt="A"] .ca-p:not(.ca-gs).ca-top { padding-top: calc(8px - 8px * var(--pad, 1) + 14.7px * var(--pad, 1)); }
+.review-doc[data-fmt="A"] .ca-p:not(.ca-gs).ca-bottom { padding-bottom: calc(4px - 4px * var(--pad, 1) + 8px * var(--pad, 1)); }
 .review-doc[data-fmt="A"] .ca-p p.r-bullet { margin-left: 18.9px; padding-left: 18.9px; text-indent: -18.9px; }
 .review-doc[data-fmt="A"] .ca-p .r-bl { display: inline-block; width: 18.9px; text-indent: 0; }
 .review-doc[data-fmt="A"] .ca-nr, .review-doc[data-fmt="A"] .ca-tr, .review-doc[data-fmt="A"] .ca-th { border-top: 1px solid #c9ddf2; }
