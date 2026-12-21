@@ -3079,7 +3079,9 @@ async function photoCoverSection() {
           TabStopType, HeightRule, VerticalAlign, Header, Footer,
           HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType } = docx;
   const f = report.fields;
-  const W = 11906, H = 16838, IMG_H = 9800, BAND_H = 4400, SIDE = 740, BLUE = "88B6E0";
+  const W = 11906, H = 16838, IMG_H = 9800, SIDE = 740, BLUE = "88B6E0";
+  const LONG_TITLE = tpl.docTitle.length > 42 ? 1300 : 0;   // a 3-line title needs a taller band (the foot row gives up the same height)
+  const BAND_H = 4400 + LONG_TITLE;
 
   let background;
   if (tpl.id !== "classA") {
@@ -3151,7 +3153,7 @@ async function photoCoverSection() {
      cover table (its text sits about 490 twips above the bottom edge). Not a page footer: the
      page-sized background in the body would be drawn over it. FOOT_H fills the page down to
      there; the page's 300 bottom margin leaves room for the paragraph Word needs after a table. */
-  const FOOT_H = 2150;
+  const FOOT_H = 2150 - LONG_TITLE;
   const footRow = new TableRow({
     height: { value: FOOT_H, rule: HeightRule.EXACT },
     children: [new TableCell({
