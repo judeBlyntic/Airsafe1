@@ -365,27 +365,26 @@ Please see (Appendix A) for photos of the in-situ material.` }
       id: "s5", title: "5.0 ASBESTOS AIRBORNE FIBRE MONITORING",
       blocks: [
         { type: "sub", text: "5.1 Work in Progress Monitoring" },
-        { type: "text", key: "wipMonitoring", rows: 6, def:
-`Work In Progress Airborne Fibre Monitoring was undertaken on DATE.
+        { type: "choice", key: "wipMonitoring", choiceKey: "wipChoice", dateKey: "wipDate", rows: 6,
+          yesLabel: "Monitoring was carried out", noLabel: "Monitoring was NOT carried out",
+          yes:
+`Work In Progress Airborne Fibre Monitoring was undertaken on {DATE}.
 
-IANZ Accredited Work in Progress Airborne Fibre Monitoring was carried out using the membrane filter method and in accordance with AirSafe’s in-house technical procedures during the removal of the ACMs listed within (Section 3.6) of this Clearance Certificate.
-
-OR
-
-The Client has not given approval for Clearance Airborne Fibre Monitoring to be carried out during the removal of ACMs listed within (Section 3.6). It was also viewed by AirSafe, as not being an essential component for the completion of the Clearance Inspection, and therefore, it does not constitute a part of this Clearance Certificate.` },
+IANZ Accredited Work in Progress Airborne Fibre Monitoring was carried out using the membrane filter method and in accordance with AirSafe’s in-house technical procedures during the removal of the ACMs listed within (Section 3.6) of this Clearance Certificate.`,
+          no:
+`The Client has not given approval for Clearance Airborne Fibre Monitoring to be carried out during the removal of ACMs listed within (Section 3.6). It was also viewed by AirSafe, as not being an essential component for the completion of the Clearance Inspection, and therefore, it does not constitute a part of this Clearance Certificate.` },
         { type: "sub", text: "5.2 Clearance Monitoring" },
-        { type: "text", key: "clearanceMonitoring", rows: 6, def:
-`Clearance Airborne Fibre Monitoring was undertaken on DATE.
+        { type: "choice", key: "clearanceMonitoring", choiceKey: "clearanceChoice", dateKey: "clearanceDate", rows: 6,
+          yesLabel: "Monitoring was carried out", noLabel: "Monitoring was NOT carried out",
+          yes:
+`Clearance Airborne Fibre Monitoring was undertaken on {DATE}.
 
-IANZ Accredited Clearance Airborne Fibre Monitoring was conducted using the membrane filter method and in accordance with AirSafe’s in-house technical procedures after a visual inspection of all ACMs included within the scope of works (Section 3.6) has been completed “as far as reasonably practicable” to a satisfactory level and to an acceptable industry standard.
-
-OR
-
-The Client has not given approval for Clearance Airborne Fibre Monitoring to be carried out during the removal of ACMs listed within (Section 3.6). It was also viewed by AirSafe, as not being an essential component for the completion of the Clearance Inspection, and therefore, it does not constitute a part of this Clearance Certificate.` },
-        { type: "sub", text: "5.3 Asbestos Airborne Fibre Monitoring Results" },
+IANZ Accredited Clearance Airborne Fibre Monitoring was conducted using the membrane filter method and in accordance with AirSafe’s in-house technical procedures after a visual inspection of all ACMs included within the scope of works (Section 3.6) has been completed “as far as reasonably practicable” to a satisfactory level and to an acceptable industry standard.`,
+          no:
+`The Client has not given approval for Clearance Airborne Fibre Monitoring to be carried out during the removal of ACMs listed within (Section 3.6). It was also viewed by AirSafe, as not being an essential component for the completion of the Clearance Inspection, and therefore, it does not constitute a part of this Clearance Certificate.` },
+        { type: "sub", text: "5.3 Asbestos Airborne Fibre Monitoring Results", toggle: "afmResults" },
         { type: "text", key: "monitoringResults", rows: 4, def:
-`[DELETE SECTION IF NOT NEEDED]
-The fibre counting analysis of all asbestos airborne fibre monitoring was completed by PROLABS at their IANZ accredited laboratory. See Appendix B for details.
+`The fibre counting analysis of all asbestos airborne fibre monitoring was completed by PROLABS at their IANZ accredited laboratory. See Appendix B for details.
 
 The laboratory analysis results of the airborne asbestos fibre monitoring reported less than the minimum detection limit of the method, which is <0.01 f/mL (refer to PROLAB Airborne Asbestos Monitoring Report xxxxx). See Appendix B for details.` }
       ]
@@ -462,8 +461,9 @@ While AirSafe carries out the work to the best of our ability, AirSafe shall hav
       ]
     },
     { id: "appA", title: "APPENDIX A — Photographs", photos: true, blocks: [] },
-    { id: "appB", title: "APPENDIX B — Photographs", photos: true, attachments: true, blocks: [] },
-    { id: "appC", title: "APPENDIX C — Photographs", photos: true, attachments: true, blocks: [] }
+    { id: "appB", title: "APPENDIX B — Airborne Fibre Monitoring Reports", photos: true, attachments: true, blocks: [] },
+    { id: "appC", title: "APPENDIX C — Certificate of Analysis", photos: true, attachments: true, blocks: [] },
+    { id: "appD", title: "APPENDIX D — Site Layout and Enclosure Diagram (ARCP Extract)", photos: true, attachments: true, blocks: [] }
   ]
 };
 

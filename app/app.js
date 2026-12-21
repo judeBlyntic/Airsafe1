@@ -52,6 +52,10 @@ function blankReport(templateId) {
   t.cover.fields.forEach(f => r.fields[f.key] = f.def !== undefined ? f.def : "");
   t.sections.forEach(sec => (sec.blocks || []).forEach(b => {
     if (b.type === "text" || b.type === "sigtext" || b.type === "field") r.fields[b.key] = b.def !== undefined ? b.def : "";
+    if (b.type === "choice") {   // Yes/No switch + date: the text is built from the chosen option
+      r.fields[b.choiceKey] = "yes"; r.fields[b.dateKey] = "";
+      r.fields[b.key] = choiceText(b, "yes", "");
+    }
     if (b.type === "fieldpair") b.keys.forEach(k => { if (!(k in r.fields)) r.fields[k] = ""; });
     if (b.type === "table") r.tables[b.key] = b.items.map(() => ({ verified: "", comments: "" }));
   }));
@@ -709,9 +713,16 @@ function outputBlocks(sec) {
   let skipping = false;
   for (const b of (sec.blocks || [])) {
     if (b.type === "sub") skipping = !!(b.toggle && isBlockHidden(b.toggle));
-    if (!skipping) out.push(b);
+    // a Yes/No "choice" block prints exactly like a plain text block
+    if (!skipping) out.push(b.type === "choice" ? { type: "text", key: b.key, rows: b.rows } : b);
   }
   return out;
+}
+
+/* Yes/No choice block: the paragraph for the chosen option, with the date filled in. */
+function choiceText(b, choice, isoDate) {
+  const date = isoDate ? fmtDate(isoDate) : "[INSERT DATE]";
+  return (choice === "no" ? b.no : b.yes).replace(/\{DATE\}/g, date);
 }
 
 /* Same switch the section headers use, wired to report.hiddenBlocks. */
@@ -923,6 +934,59 @@ function renderBlock(b) {
     });
     return grid;
   }
+  if (b.type === "choice") {
+    const wrap = document.createElement("div");
+    wrap.className = "choice-block";
+    const seg = document.createElement("div");
+    seg.className = "choice-seg";
+    const mkBtn = (val, label) => {
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.dataset.val = val; btn.textContent = label;
+      btn.addEventListener("click", () => {
+        pushHistory();
+        report.fields[b.choiceKey] = val;
+        rebuild();
+      });
+      return btn;
+    };
+    seg.appendChild(mkBtn("yes", b.yesLabel));
+    seg.appendChild(mkBtn("no", b.noLabel));
+    wrap.appendChild(seg);
+    const dateRow = document.createElement("div");
+    dateRow.className = "choice-date";
+    const lab = document.createElement("label");
+    lab.className = "field-label";
+    lab.textContent = "Date monitoring was undertaken";
+    dateRow.appendChild(lab);
+    const di = document.createElement("input");
+    di.type = "date";
+    di.value = report.fields[b.dateKey] || "";
+    di.addEventListener("change", () => {
+      pushHistory();
+      report.fields[b.dateKey] = di.value;
+      rebuild();
+    });
+    dateRow.appendChild(di);
+    wrap.appendChild(dateRow);
+    const textField = renderBlock({ type: "text", key: b.key, rows: b.rows });
+    wrap.appendChild(textField);
+    const ta = textField.querySelector("textarea");
+    function sync() {
+      const yes = (report.fields[b.choiceKey] || "yes") !== "no";
+      seg.querySelectorAll("button").forEach(x => x.classList.toggle("active", (x.dataset.val === "yes") === yes));
+      dateRow.hidden = !yes;
+      di.value = report.fields[b.dateKey] || "";
+    }
+    function rebuild() {   // switching option or date rewrites the paragraph (still editable afterwards)
+      report.fields[b.key] = choiceText(b, report.fields[b.choiceKey] || "yes", report.fields[b.dateKey] || "");
+      ta.value = report.fields[b.key];
+      autoGrow(ta);
+      sync();
+      scheduleSave();
+    }
+    sync();
+    return wrap;
+  }
   if (b.type === "text" || b.type === "sigtext") {
     const ta = document.createElement("textarea");
     ta.rows = b.rows || 3;
@@ -1064,7 +1128,7 @@ function grammarTargets() {
     let lastSub = "";
     (sec.blocks || []).forEach(b => {
       if (b.type === "sub") lastSub = b.text;
-      if (b.type === "text" || b.type === "sigtext") {
+      if (b.type === "text" || b.type === "sigtext" || b.type === "choice") {
         const text = report.fields[b.key] || "";
         if (text.trim()) items.push({
           kind: "field", key: b.key,
@@ -1461,7 +1525,7 @@ fileInput.addEventListener("change", async () => {
         : await readFileAsDataURL(file);
       const item = { name: file.name, kind, size: file.size, data, comment: "" };
       if (kind === "pdf") {
-        Object.assign(item, await renderPdfPages(file, secId === "appB"));   // Appendix B lab certificates: blank border cut off
+        Object.assign(item, await renderPdfPages(file, isLabCertSec(secId)));   // Appendix B lab certificates: blank border cut off
         if (item.pageCount > MAX_PDF_PAGES) {
           alert(`${file.name} has ${item.pageCount} pages. Only the first ${MAX_PDF_PAGES} are loaded into the report.`);
         }
@@ -1649,6 +1713,8 @@ function paras(text) {
 const BOXED_SECTION_RE = /VISUAL CLEARANCE INSPECTION|AIRBORNE FIBRE MONITORING|NOTES AND LIMITATIONS|RE-OCCUPATION|GROUND SURFACE SOIL SAMPLING/;
 const BOXED_TEXT_KEYS = ["acmsRemaining", "scopeOfWorks", "areasInspected"];
 const FIT_PAGE_RE = /CLIENT INFORMATION|REMOVAL INFORMATION/;
+const sitePlanId = () => (tpl.id === "classB" ? "appD" : "appC");                 // site layout appendix
+const isLabCertSec = id => id === "appB" || (tpl.id === "classB" && id === "appC");   // lab reports: blank border trimmed
 const isBoxTpl = () => true;   // all four reports now share the Class A format
 const isCertTpl = () => tpl.id === "classA" || tpl.id === "classB";
 // The summary (1.2 in Class A, 1.1 in Class B) is boxed too.
@@ -1715,7 +1781,7 @@ function buildReviewContent() {
     const nextSec = sections[si + 1];
     if (fitPageOpen && !(nextSec && FIT_PAGE_RE.test(nextSec.title))) { html += `</div>`; fitPageOpen = false; }
     // Class A/B Appendix C: one picture per page, as large as the page allows.
-    const fullPics = isBoxTpl() && sec.id === "appC";
+    const fullPics = isBoxTpl() && sec.id === sitePlanId();
     // Every Appendix C picture (the site plan) has a page of its own and a 1.25pt black frame.
     const fullPic = (src, label, note) => `<div class="r-photo-full r-site"><img src="${src}" alt="${esc(label)}" data-h="860" style="height:860px">${note ? `<div class="r-photo-cap"><b>${esc(label)}:</b> ${esc(note)}</div>` : ""}</div>`;
     const hasFiles = isBoxTpl() && sec.attachments && (report.attachments[sec.id] || []).length;
@@ -1759,7 +1825,7 @@ function buildReviewContent() {
               // before the picture has decoded. At most 800px tall so it fits one page
               // (760px for the first page, which shares it with the title and the file name).
               const [w, h] = (a.pageSizes || [])[n] || [1240, 1754];
-              html += `<div class="r-pdf-page${sec.id === "appC" ? " r-site" : ""}"><img src="${src}" alt="${esc(a.name)} page ${n + 1}" style="aspect-ratio:${w}/${h};width:min(100%,${Math.round((n || !a.comment ? 800 : 760) * w / h)}px)"></div>`;
+              html += `<div class="r-pdf-page${sec.id === sitePlanId() ? " r-site" : ""}"><img src="${src}" alt="${esc(a.name)} page ${n + 1}" style="aspect-ratio:${w}/${h};width:min(100%,${Math.round((n || !a.comment ? 800 : 760) * w / h)}px)"></div>`;
             });
           } else {
             html += `
@@ -1851,6 +1917,10 @@ function buildModelABase() {
         });
       }
     }
+    // the signatures never stand alone on a page: the box's last row stays with them
+    S.items.forEach((it, ii) => {
+      if (it.type === "box" && S.items[ii + 1] && S.items[ii + 1].type === "sigh" && it.rows.length) it.rows[it.rows.length - 1].keep = true;
+    });
     S.items.forEach(it => {
       if (it.type !== "box") return;
       it.rows.forEach((r, i, rows) => {
@@ -2055,9 +2125,9 @@ function coverPageHtml(f) {
     return `<div class="a4 cover-page cover-bg">
       <div class="cover-bg-text">
         <h1>${esc(tpl.docTitle)}</h1>
-        <div class="cover-photo-meta"><b>Date of Issue:</b> ${orEmpty(fmtDate(f.dateOfIssue))}</div>
-        <div class="cover-photo-meta"><b>Report Number:</b> ${orEmpty(f.reportNo)}</div>
-        <div class="cover-photo-meta"><b>Site Address:</b> ${orEmpty(f.siteAddress)}</div>
+        <div class="cover-photo-address">${f.siteAddress ? esc(f.siteAddress) : "Insert Address"}</div>
+        <div class="cover-photo-meta">Report Number: ${f.reportNo ? esc(f.reportNo) : "Insert Report Number"}</div>
+        <div class="cover-photo-meta">Date of Issue: ${fmtDate(f.dateOfIssue) ? esc(fmtDate(f.dateOfIssue)) : "Insert Date of Issue"}</div>
       </div>
       ${coverFoot(f)}
     </div>`;
@@ -2797,7 +2867,7 @@ async function buildDocx() {
           const p = photos[i];
           const bytes = dataUrlToBytes(p.data);
           const dims = await imageDims(p.data);
-          if (A) { children.push(...(sec.id === "appC" ? caFullPhoto : caPhoto)(bytes, dims, "Photo " + (i + 1), p.comment, "photo" + (i + 1))); continue; }
+          if (A) { children.push(...(sec.id === sitePlanId() ? caFullPhoto : caPhoto)(bytes, dims, "Photo " + (i + 1), p.comment, "photo" + (i + 1))); continue; }
           const maxW = framed ? 400 : 430;
           const scale = Math.min(1, maxW / dims.w);
           children.push(new Paragraph({
@@ -2828,7 +2898,7 @@ async function buildDocx() {
           if (a.kind === "image") {
             const bytes = dataUrlToBytes(a.data);
             const dims = await imageDims(a.data);
-            if (A) { children.push(...(sec.id === "appC" ? caFullPhoto : caPhoto)(bytes, dims, a.name, a.comment, "attach" + (i + 1))); continue; }
+            if (A) { children.push(...(sec.id === sitePlanId() ? caFullPhoto : caPhoto)(bytes, dims, a.name, a.comment, "attach" + (i + 1))); continue; }
             const maxW = framed ? 400 : 430;
             const scale = Math.min(1, maxW / dims.w);
             children.push(new Paragraph({
@@ -2859,14 +2929,14 @@ async function buildDocx() {
             for (let n = 0; n < a.pages.length; n++) {
               // Appendix B: cut the blank border off (files attached before this was added are done here),
               // then fill the page: 650 x 900 px is the most the page body allows.
-              const pageData = sec.id === "appB" && !a.trimmed ? await trimPageImage(a.pages[n]) : a.pages[n];
+              const pageData = isLabCertSec(sec.id) && !a.trimmed ? await trimPageImage(a.pages[n]) : a.pages[n];
               const dims = await imageDims(pageData);
-              const k = Math.min(sec.id === "appB" ? 650 / dims.w : Math.min(1, 640 / dims.w), ((n || !a.comment) ? 900 : 860) / dims.h);
+              const k = Math.min(isLabCertSec(sec.id) ? 650 / dims.w : Math.min(1, 640 / dims.w), ((n || !a.comment) ? 900 : 860) / dims.h);
               children.push(new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { before: 0, after: 120, line: 240 },
                 children: [new ImageRun({ type: "jpg", data: dataUrlToBytes(pageData),
-                  ...(sec.id === "appC" ? { outline: sitePlanOutline } : {}),   // site plan: 1.25pt frame
+                  ...(sec.id === sitePlanId() ? { outline: sitePlanOutline } : {}),   // site plan: 1.25pt frame
                   transformation: { width: Math.round(dims.w * k), height: Math.round(dims.h * k) },
                   altText: { title: `${a.name} page ${n + 1}`, description: a.comment || "", name: `attach${i + 1}p${n + 1}` } })]
               }));
@@ -3005,12 +3075,12 @@ async function photoCoverSection() {
       margins: { top: 520, bottom: 0, left: SIDE + 240, right: SIDE },
       width: { size: W, type: WidthType.DXA },
       children: [
-        new Paragraph({ spacing: { before: 0, after: 160 }, children: [white(tpl.docTitle, { bold: true, size: tpl.id === "classB" ? 69 : 92 })] }),
+        new Paragraph({ spacing: { before: 0, after: 160 }, children: [white(tpl.docTitle, { bold: true, size: 92 })] }),
         ...(tpl.id === "classB" ? [
           // Class B keeps its own cover fields: date of issue, report number, site address.
-          new Paragraph({ spacing: { before: 0, after: 60 }, children: [white("Date of Issue: " + (fmtDate(f.dateOfIssue) || ""), { size: 20 })] }),
-          new Paragraph({ spacing: { before: 0, after: 60 }, children: [white("Report Number: " + (f.reportNo || ""), { size: 20 })] }),
-          new Paragraph({ spacing: { before: 0, after: 0 }, children: [white("Site Address: " + (f.siteAddress || ""), { size: 20 })] })
+          new Paragraph({ spacing: { before: 0, after: 80 }, children: [white(f.siteAddress || "Insert Address", { size: 32 })] }),
+          new Paragraph({ spacing: { before: 0, after: 60 }, children: [white("Report Number: " + (f.reportNo || "Insert Report Number"), { size: 22 })] }),
+          new Paragraph({ spacing: { before: 0, after: 0 }, children: [white("Date of Issue: " + (fmtDate(f.dateOfIssue) || "Insert Date of Issue"), { size: 22 })] })
         ] : [
           new Paragraph({ spacing: { before: 0, after: 80 }, children: [white(f.siteAddress || "Insert Address", { size: 32 })] }),
           new Paragraph({ spacing: { before: 0, after: 60 }, children: [white("Report Number: " + (f.reportNo || "Insert Report Number"), { size: 22 })] }),
@@ -3034,13 +3104,13 @@ async function photoCoverSection() {
       children: [
         new Paragraph({
           spacing: { before: 0, after: 140 },
-          children: [white(f.assessor || "", { bold: true, size: tpl.id === "classB" ? 18 : 22 })]
+          children: [white(f.assessor || "", { bold: true, size: 22 })]
         }),
         new Paragraph({
           spacing: { before: 0, after: 0 },
           tabStops: [{ type: TabStopType.CENTER, position: Math.round(innerW / 2) }, { type: TabStopType.RIGHT, position: innerW }],
           border: { top: { style: BorderStyle.SINGLE, size: 4, color: "B8D3EC", space: 6 } },
-          children: [white(`${AIRSAFE_EMAIL}\t${f.reportNo || ""}\t${fmtDate(f.dateOfIssue) || ""}`, { size: tpl.id === "classB" ? 18 : 22 })]
+          children: [white(`${AIRSAFE_EMAIL}\t${f.reportNo || ""}\t${fmtDate(f.dateOfIssue) || ""}`, { size: 22 })]
         })
       ]
     })]

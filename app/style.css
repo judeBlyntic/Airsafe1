@@ -1037,10 +1037,12 @@ input:focus, select:focus, textarea:focus {
 
 .a4.cover-bg { height: 1123px; padding: 0 49px 30px; overflow: hidden; background: #88b6e0 url("cover-bg.jpg") center top / 100% 100% no-repeat; }
 .cover-bg .cover-bg-text { margin-top: 688px; padding-left: 16px; }
-.cover-bg h1 { color: #fff; font-size: 46px; line-height: 1.15; letter-spacing: 0; margin: 0 0 10px; }
-.cover-bg .cover-photo-meta { font-size: 13.33px; padding-left: 0; }
+.cover-bg h1 { color: #fff; font-size: 61.33px; line-height: 1.15; letter-spacing: 0; margin: 0 0 10px; }
+.cover-bg .cover-photo-meta { font-size: 14.67px; padding-left: 0; }
+.cover-bg .cover-photo-address { font-size: 21.33px; padding-left: 0; }
 .cover-bg .cover-photo-meta b { font-weight: 700; }
 .cover-bg .r-empty { color: rgba(255,255,255,.75); }
+.a4.cover-bg .cover-foot-name, .a4.cover-bg .cover-foot { font-size: 14.67px; }
 .a4.cover-bg .cover-foot-name { color: #fff; padding-bottom: 7px; }
 .a4.cover-bg .cover-foot { background: none; margin: 0; padding: 6px 0 0; border-top: 1px solid rgba(255,255,255,.4); }
 
@@ -1097,3 +1099,12 @@ input:focus, select:focus, textarea:focus {
 
 
 
+
+/* Yes / No choice with an editable paragraph (Class B monitoring) */
+.choice-block { margin: 6px 0 10px; }
+.choice-seg { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.choice-seg button { flex: 1 1 200px; padding: 10px 12px; border: 2px solid #c5d3ea; background: #fff; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; color: #36507a; }
+.choice-seg button.active { background: #2563ab; border-color: #2563ab; color: #fff; }
+.choice-date { margin-bottom: 8px; }
+.choice-date[hidden] { display: none; }
+.choice-date input { padding: 8px; font: inherit; border: 1px solid #c5d3ea; border-radius: 6px; }
