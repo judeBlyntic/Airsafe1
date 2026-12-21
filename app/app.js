@@ -1876,13 +1876,17 @@ function buildModelABase() {
 /* The blank line above the first and below the last paragraph of a text box (S.pad = 1 is a full
    line, as in 6.0). It must never change the layout: it is used only where the report still
    breaks across pages exactly as it does without it, and shrunk (or left out) where a page is full. */
+/* Word fits a little less on a page than the Review does (line heights differ by fractions of a
+   point). When the page ends are worked out for the Word file the page is made this much shorter, so a
+   box is cut (closed) by the file itself a touch early, never by Word's own page end (which leaves it open). */
+const WORD_PAGE_SAFETY_PX = 0;
 function chooseBoxPads(model) {
   const body = model.filter(S => !S.isApp);
   const layout = () => {
     const host = document.createElement("div");
     host.className = "review-doc"; host.dataset.fmt = "A";
     host.style.cssText = "position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;";
-    host.style.setProperty("--accent", tpl.accent);
+    host.style.setProperty("--accent", tpl.accent); host.style.setProperty("--page-safety", (window.WORD_PAGE_SAFETY == null ? WORD_PAGE_SAFETY_PX : window.WORD_PAGE_SAFETY) + "px");
     const wrap = document.createElement("div"); host.appendChild(wrap); document.body.appendChild(host);
     try {
       const temp = document.createElement("div");
@@ -2002,7 +2006,7 @@ function measureBoxSplits(modelA) {
   host.className = "review-doc";
   host.dataset.fmt = "A";
   host.style.cssText = "position:absolute;left:-12000px;top:0;visibility:hidden;pointer-events:none;";
-  host.style.setProperty("--accent", tpl.accent);
+  host.style.setProperty("--accent", tpl.accent); host.style.setProperty("--page-safety", (window.WORD_PAGE_SAFETY == null ? WORD_PAGE_SAFETY_PX : window.WORD_PAGE_SAFETY) + "px");
   const wrap = document.createElement("div");
   host.appendChild(wrap);
   document.body.appendChild(host);
@@ -2628,17 +2632,17 @@ async function buildDocx() {
     S.items.forEach((it, i) => {
       if (it.type === "box") {
         if (i) out.push(it.page ? pageCarrier() : caSpacer(130, S.flow));
-        if (it.splits && it.splits.length > 1 && it.splits.reduce((a, b) => a + b, 0) === it.rows.length) {
+        if (!window.NO_BOX_SPLITS && it.splits && it.splits.length > 1 && it.splits.reduce((a, b) => a + b, 0) === it.rows.length) {
           /* The box runs over a page end: draw one closed box per page (bottom line on the
              page it leaves, top line on the page it continues on). */
           let at = 0;
           it.splits.forEach((n, ci) => {
             const lastPart = ci === it.splits.length - 1;
             if (ci) out.push(pageCarrier());
-            out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, S.flow, lastPart ? i !== lastBox : false, S.pad));
+            out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, true, lastPart ? i !== lastBox : false, S.pad));
             at += n;
           });
-        } else out.push(caBoxTable(it, S.flow, i !== lastBox, S.pad));
+        } else out.push(caBoxTable(it, true, i !== lastBox, S.pad));
       }
       else if (it.type === "sigh") out.push(new Paragraph({ keepNext: true, spacing: { before: 180, after: 60, line: 276 }, children: [caRun(it.text, true)] }));
       else { const more = i < S.items.length - 1; out.push(sigRow(it.text, true, more), caSpacer(120, more)); }   // compact, and the two sign-offs stay together

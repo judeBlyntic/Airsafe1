@@ -932,8 +932,11 @@ input:focus, select:focus, textarea:focus {
    margins, text from 100px to 93px above the bottom, 9pt body, one paragraph
    per line, light-blue title bars over 1/8pt grey borders.
    ========================================================================== */
-.review-doc[data-fmt="A"] { line-height: 1.15; }
-.review-doc[data-fmt="A"] .a4.body-page { padding: 47px 87px 47px; }
+.review-doc[data-fmt="A"] { line-height: 1.404; }
+/* Word's page: side margins 1017 twips (67.8px) and a body 930px tall (16838 - 1500 - 1400 twips), so line
+   breaks and page ends in the Review fall where they do in the Word file */
+.review-doc[data-fmt="A"] .a4.body-page { padding: 47px 67px 47px; }
+.review-doc[data-fmt="A"] .a4.body-page .body-content { flex: none; height: calc(930px - var(--page-safety, 0px)); }
 .review-doc[data-fmt="A"] .page-head { padding-bottom: 5px; border-bottom-width: 1px; margin-bottom: 19px; }
 .review-doc[data-fmt="A"] .head-report { font-weight: 400; font-size: 8pt; }
 .review-doc[data-fmt="A"] .body-page .page-foot { margin-top: 27px; }
@@ -997,7 +1000,7 @@ input:focus, select:focus, textarea:focus {
    12pt section headings, 11pt sub-headings, 20pt appendix headings, 1.15 line spacing,
    6pt after paragraphs, 3pt between bullets, 12pt before / 6pt after headings, 3pt cell padding.
    ========================================================================== */
-.review-doc[data-fmt="A"] { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 14.67px; line-height: 1.15; }
+.review-doc[data-fmt="A"] { font-family: Calibri, Carlito, Arial, sans-serif; font-size: 14.67px; line-height: 1.404; }
 .review-doc[data-fmt="A"] .head-report { font-size: 9pt; }
 .review-doc[data-fmt="A"] .page-foot { font-size: 11pt; }
 .review-doc[data-fmt="A"] .page-foot span:first-child { font-size: 12pt; }
@@ -1049,7 +1052,7 @@ input:focus, select:focus, textarea:focus {
 .review-doc[data-fmt="A"] .page-head img { height: 40px; width: auto; }
 .review-doc[data-fmt="A"] .head-report { color: #000; }
 .review-doc[data-fmt="A"] .body-page .page-foot { color: #000; border-top-color: #88b6e0; }
-.review-doc[data-fmt="A"] .ca-bar { background: #88b6e0; color: #fff; font-weight: 700; font-size: 16px; padding: 5.33px 6.67px; line-height: 1.15; }
+.review-doc[data-fmt="A"] .ca-bar { background: #88b6e0; color: #fff; font-weight: 700; font-size: 16px; padding: 5.33px 6.67px; line-height: 1.404; }
 /* 6.5pt between boxes; 12pt before a section that follows on the same page */
 .review-doc[data-fmt="A"] .ca-gap { height: 8.67px; }
 .review-doc[data-fmt="A"] .ca-gap3 { height: 16px; }
@@ -1091,5 +1094,6 @@ input:focus, select:focus, textarea:focus {
 .review-doc[data-fmt="A"] .r-photo-comment b, .review-doc[data-fmt="A"] .r-attach-entry b { color: #000; }
 .review-doc[data-fmt="A"] .ca-app { color: #000; font-size: 26.67px; font-weight: 700; line-height: 1.15; margin: 0 0 16px; }
 .review-doc[data-fmt="A"] .ca-app b { display: block; font-weight: 700; }
+
 
 
