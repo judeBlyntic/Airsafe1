@@ -2173,7 +2173,7 @@ function coverPageHtml(f) {
   if (tpl.id !== "classA") {
     return `<div class="a4 cover-page cover-bg">
       <div class="cover-bg-text">
-        <h1>${esc(tpl.docTitle)}</h1>
+        <h1${tpl.id === "failed" ? ' style="font-size:48px"' : ""}>${esc(tpl.docTitle)}</h1>
         <div class="cover-photo-address">${f.siteAddress ? esc(f.siteAddress) : "Insert Address"}</div>
         <div class="cover-photo-meta">Report Number: ${f.reportNo ? esc(f.reportNo) : "Insert Report Number"}</div>
         <div class="cover-photo-meta">Date of Issue: ${fmtDate(f.dateOfIssue) ? esc(fmtDate(f.dateOfIssue)) : "Insert Date of Issue"}</div>
@@ -3080,7 +3080,7 @@ async function photoCoverSection() {
           HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType } = docx;
   const f = report.fields;
   const W = 11906, H = 16838, IMG_H = 9800, SIDE = 740, BLUE = "88B6E0";
-  const LONG_TITLE = tpl.docTitle.length > 42 ? 1300 : 0;   // a 3-line title needs a taller band (the foot row gives up the same height)
+  const LONG_TITLE = 0;   // a 3-line title needs a taller band (the foot row gives up the same height)
   const BAND_H = 4400 + LONG_TITLE;
 
   let background;
@@ -3134,7 +3134,7 @@ async function photoCoverSection() {
       margins: { top: 520, bottom: 0, left: SIDE + 240, right: SIDE },
       width: { size: W, type: WidthType.DXA },
       children: [
-        new Paragraph({ spacing: { before: 0, after: 160 }, children: [white(tpl.docTitle, { bold: true, size: 92 })] }),
+        new Paragraph({ spacing: { before: 0, after: 160 }, children: [white(tpl.docTitle, { bold: true, size: tpl.id === "failed" ? 72 : 92 })] }),
         ...(tpl.id !== "classA" ? [
           // Class B / Failed / DCU: site address, report number, date of issue: date of issue, report number, site address.
           new Paragraph({ spacing: { before: 0, after: 80 }, children: [white(f.siteAddress || "Insert Address", { size: 32 })] }),
