@@ -1920,8 +1920,24 @@ function fmtTime12(t) {
   return `${h % 12 || 12}:${m[2]}${h >= 12 ? "pm" : "am"}`;
 }
 
+/* Failed / DCU: a small text paragraph that follows a table or field box (e.g. the monitoring
+   statement under the results) never ends up alone on the next page: it travels with the box above. */
+function tieShortTextBoxes(model) {
+  if (tpl.id !== "failed" && tpl.id !== "dcu") return;
+  model.forEach(S => {
+    const its = S.items || [];
+    for (let i = 1; i < its.length; i++) {
+      const prev = its[i - 1], it = its[i];
+      if (prev.type === "box" && it.type === "box" && !it.page && it.rows.length <= 3 && it.rows.every(r => r.k === "p") && prev.rows.length) {
+        prev.keepNextBox = true; it.keepGap = true;
+        prev.rows[prev.rows.length - 1].keep = true;
+      }
+    }
+  });
+}
 function buildModelA() {
   const model = buildModelABase();
+  tieShortTextBoxes(model);
   chooseBoxPads(model);
   return model;
 }
@@ -1930,7 +1946,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) || tpl.id === "failed" || tpl.id === "dcu", pair: tpl.id === "classB" && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) || tpl.id === "failed" || tpl.id === "dcu", pair: (tpl.id === "classB" || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -1993,6 +2009,7 @@ function buildModelABase() {
         if (i === 0 && rows.length > 2 && (tpl.id === "failed" || tpl.id === "dcu")) r.keep = true;   // never a heading with a single row at the foot of a page
         if (r.k === "p" && next && next.k === "th") r.keep = true;            // caption stays with its table
         if (r.k === "tr" && next && next.k === "tr") r.keep = true;           // a table stays whole
+        if ((tpl.id === "failed" || tpl.id === "dcu") && next && next.k === "p" && !rows[i + 2] && rows.length > 3) r.keep = true;   // a closing paragraph never stands alone under a field list
         if (next && next.k === "n" && !next.num) r.keep = true;               // Class B: stage sign-off rows stay with their table
         if (r.k === "p" && next && next.k === "p" && !(rows[i + 2] && rows[i + 2].k === "p") && !(it.sigAfter && i + 2 === rows.length)) r.keep = true;   // never leave one paragraph alone at the end
         if (r.k === "p") {
@@ -2077,7 +2094,7 @@ function caSectionHtml(S) {
     if (it.type === "box") {
       const bx = "b" + (++caBoxSeq), last = it.rows.length - 1;
       it.bx = bx;   // lets the Word export find out which page each row landed on
-      h += `<div class="ca-gap"${i ? "" : ` data-kwn="1"`}${it.page ? ` data-newpage="1"` : ""}></div>`;
+      h += `<div class="ca-gap"${i && !it.keepGap ? "" : ` data-kwn="1"`}${it.page ? ` data-newpage="1"` : ""}></div>`;
       h += it.rows.map((r, ri) => caRowHtml(r, it.grid, bx, (ri ? "" : " ca-top") + (ri === last ? " ca-bottom" : ""), S.pad == null ? 1 : S.pad)).join("");
     }
     else if (it.type === "sigh") h += `<h3 class="ca-sigh" data-kwn="1">${esc(it.text)}</h3>`;
@@ -2794,7 +2811,7 @@ async function buildDocx() {
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
       if (it.type === "box") {
-        if (i) out.push(it.page ? pageCarrier() : caSpacer(130, S.flow && !S.flowBox));
+        if (i) out.push(it.page ? pageCarrier() : caSpacer(130, (S.flow && !S.flowBox) || !!it.keepGap));
         if (!window.NO_BOX_SPLITS && it.splits && it.splits.length > 1 && it.splits.reduce((a, b) => a + b, 0) === it.rows.length) {
           /* The box runs over a page end: draw one closed box per page (bottom line on the
              page it leaves, top line on the page it continues on). */
@@ -2802,10 +2819,10 @@ async function buildDocx() {
           it.splits.forEach((n, ci) => {
             const lastPart = ci === it.splits.length - 1;
             if (ci) out.push(pageCarrier());
-            out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, true, lastPart ? (!S.flowBox && i !== lastBox) : false, S.pad));
+            out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, true, lastPart ? ((!S.flowBox && i !== lastBox) || !!it.keepNextBox) : false, S.pad));
             at += n;
           });
-        } else out.push(caBoxTable(it, true, (!S.flowBox && i !== lastBox) || (!!S.pairChain && i === lastBox), S.pad));
+        } else out.push(caBoxTable(it, true, (!S.flowBox && i !== lastBox) || !!it.keepNextBox || (!!S.pairChain && i === lastBox), S.pad));
       }
       else if (it.type === "sigh") out.push(new Paragraph({ keepNext: true, spacing: { before: 180, after: 60, line: 276 }, children: [caRun(it.text, true)] }));
       else { const more = i < S.items.length - 1; out.push(sigRow(it.text, true, more), caSpacer(120, more)); }   // compact, and the two sign-offs stay together
@@ -2857,7 +2874,7 @@ async function buildDocx() {
   };
   const modelA = A ? buildModelA() : null;
   if (modelA) { try { measureBoxSplits(modelA); } catch (e) { console.warn("box page split skipped", e); } }
-  if (modelA && tpl.id === "classB") {   // 2.0 + 3.0 pair (see CLASS_B_PAIR_RE)
+  if (modelA && (tpl.id === "classB" || tpl.id === "dcu")) {   // 2.0 + 3.0 pair (see CLASS_B_PAIR_RE)
     modelA.forEach(S => {
       if (S.pair) S.pairChain = !lastPairSplit;
       if (/REMOVAL INFORMATION/.test(S.title)) { if (lastPairSplit) S.flow = false; else S.pairTail = true; }
@@ -3070,7 +3087,7 @@ async function buildDocx() {
     }
   }
   compact = false;
-  outer.push(new Paragraph({ children: [] }));   // a document must end with a paragraph, not a table
+  outer.push(new Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: "exact" }, children: [new TextRun({ text: "", size: 2 })] }));   // a document must end with a paragraph, not a table; kept 1pt tall so it never makes an extra blank page after a full-page image
 
   // ---- Running header/footer ----
   const headerChildren = [
