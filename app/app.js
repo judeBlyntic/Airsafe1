@@ -1722,8 +1722,8 @@ function paras(text) {
 const BOXED_SECTION_RE = /VISUAL CLEARANCE INSPECTION|AIRBORNE FIBRE MONITORING|NOTES AND LIMITATIONS|RE-OCCUPATION|GROUND SURFACE SOIL SAMPLING/;
 const BOXED_TEXT_KEYS = ["acmsRemaining", "scopeOfWorks", "areasInspected"];
 const FIT_PAGE_RE = /CLIENT INFORMATION|REMOVAL INFORMATION/;
-/* Class B: 5.0 and 6.0 are short, so each follows the section before on the same page when the whole section fits */
-const CLASS_B_FLOW_RE = /AIRBORNE FIBRE MONITORING|GROUND SURFACE SOIL SAMPLING/;
+/* Class B: 2.0, 3.0, 5.0 and 6.0 are short: each follows the section before on the same page when its heading and first box fit */
+const CLASS_B_FLOW_RE = /CLIENT INFORMATION|REMOVAL INFORMATION|AIRBORNE FIBRE MONITORING|GROUND SURFACE SOIL SAMPLING/;
 const sitePlanId = () => (tpl.id === "classB" ? "appD" : "appC");                 // site layout appendix
 const isLabCertSec = id => id === "appB" || (tpl.id === "classB" && id === "appC");   // lab reports: blank border trimmed
 const isBoxTpl = () => true;   // all four reports now share the Class A format
