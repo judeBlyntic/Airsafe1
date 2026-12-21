@@ -1723,7 +1723,11 @@ const BOXED_SECTION_RE = /VISUAL CLEARANCE INSPECTION|AIRBORNE FIBRE MONITORING|
 const BOXED_TEXT_KEYS = ["acmsRemaining", "scopeOfWorks", "areasInspected"];
 const FIT_PAGE_RE = /CLIENT INFORMATION|REMOVAL INFORMATION/;
 /* Class B: 2.0, 3.0, 5.0 and 6.0 are short: each follows the section before on the same page when its heading and first box fit */
-const CLASS_B_FLOW_RE = /CLIENT INFORMATION|REMOVAL INFORMATION|AIRBORNE FIBRE MONITORING|GROUND SURFACE SOIL SAMPLING/;
+const CLASS_B_FLOW_RE = /AIRBORNE FIBRE MONITORING|GROUND SURFACE SOIL SAMPLING/;
+/* Class B: 2.0 and 3.0 are a pair. They stay together on one page (under 1.0 if both fit there, else on the next page).
+   Only when 3.0 is too long to share a page with 2.0 does 2.0 go under 1.0 and 3.0 start a new page. */
+const CLASS_B_PAIR_RE = /CLIENT INFORMATION/;
+let lastPairSplit = false;   // set by the last pagination: true = 3.0 was too long to sit with 2.0
 const sitePlanId = () => (tpl.id === "classB" ? "appD" : "appC");                 // site layout appendix
 const isLabCertSec = id => id === "appB" || (tpl.id === "classB" && id === "appC");   // lab reports: blank border trimmed
 const isBoxTpl = () => true;   // all four reports now share the Class A format
@@ -1877,7 +1881,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title), pair: tpl.id === "classB" && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -2017,7 +2021,7 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
 function caSectionHtml(S) {
   // 2.0 / 3.0 (flow) follow the previous section after a gap; the pager decides whether they fit.
   let h = S.flow
-    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
+    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""}${S.pair ? ` data-pair="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
     : `<div class="ca-bar" data-newpage="1" data-kwn="1">${esc(S.title)}</div>`;
   S.items.forEach((it, i) => {
     if (it.type === "box") {
@@ -2040,12 +2044,31 @@ function paginateA(queue, wrap, f) {
   const addPage = () => { const p = newBodyPage(wrap, f); pages.push(p); return p; };
   let cur = addPage();
   let afterAppTitle = false;
+  lastPairSplit = false;
   queue.forEach((el, qi) => {
     if (el.dataset.newpage && cur.content.children.length) cur = addPage();
     // An appendix title page stands alone: the photos, lab certificates or site plan start on the next page.
     if (afterAppTitle && el.tagName !== "P" && cur.content.children.length) cur = addPage();
     afterAppTitle = el.classList.contains("ca-app");
     // A flowing section (2.0, 3.0) stays on this page only if all of it fits; else it starts a new page.
+    if (el.dataset.pair && cur.content.children.length) {
+      // 2.0 + 3.0 together: stay on this page if both fit; else move both to a new page if they fit one page;
+      // else (3.0 too long) leave 2.0 here and send 3.0 to a page of its own.
+      const grp = [el];
+      for (let j = qi + 1; j < queue.length && !queue[j].matches("[data-newpage]"); j++) grp.push(queue[j]);
+      grp.forEach(n => cur.content.appendChild(n));
+      const fitsHere = cur.content.scrollHeight <= cur.content.clientHeight;
+      const h = grp[grp.length - 1].getBoundingClientRect().bottom - grp[0].getBoundingClientRect().top;
+      grp.forEach(n => n.remove());
+      if (!fitsHere) {
+        if (h <= cur.content.clientHeight) cur = addPage();
+        else {
+          lastPairSplit = true;
+          const bar3 = grp.find(n => n !== el && n.matches(".ca-bar"));
+          if (bar3) { bar3.dataset.newpage = "1"; delete bar3.dataset.flow; }
+        }
+      }
+    }
     if (el.dataset.flow && cur.content.children.length) {
       const group = [el];
       // flowbox (Class B 5.0 / 6.0): only the heading and the first box must fit; later boxes may go on the next page
@@ -2716,7 +2739,7 @@ async function buildDocx() {
     /* A main section starts a new page, except 2.0 and 3.0 (flow): they follow 12pt below the
        previous section and are kept together, so Word moves them to a new page only when the
        whole section does not fit. Boxes sit 6.5pt apart. */
-    const out = first ? [] : [S.flow ? caSpacer(240, false) : pageCarrier()];
+    const out = first ? [] : [S.flow ? caSpacer(240, !!S.pairTail) : pageCarrier()];
     out.push(caHeadBar(S.title), caSpacer(130, true));
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
@@ -2732,7 +2755,7 @@ async function buildDocx() {
             out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, true, lastPart ? (!S.flowBox && i !== lastBox) : false, S.pad));
             at += n;
           });
-        } else out.push(caBoxTable(it, true, !S.flowBox && i !== lastBox, S.pad));
+        } else out.push(caBoxTable(it, true, (!S.flowBox && i !== lastBox) || (!!S.pairChain && i === lastBox), S.pad));
       }
       else if (it.type === "sigh") out.push(new Paragraph({ keepNext: true, spacing: { before: 180, after: 60, line: 276 }, children: [caRun(it.text, true)] }));
       else { const more = i < S.items.length - 1; out.push(sigRow(it.text, true, more), caSpacer(120, more)); }   // compact, and the two sign-offs stay together
@@ -2784,6 +2807,12 @@ async function buildDocx() {
   };
   const modelA = A ? buildModelA() : null;
   if (modelA) { try { measureBoxSplits(modelA); } catch (e) { console.warn("box page split skipped", e); } }
+  if (modelA && tpl.id === "classB") {   // 2.0 + 3.0 pair (see CLASS_B_PAIR_RE)
+    modelA.forEach(S => {
+      if (S.pair) S.pairChain = !lastPairSplit;
+      if (/REMOVAL INFORMATION/.test(S.title)) { if (lastPairSplit) S.flow = false; else S.pairTail = true; }
+    });
+  }
 
   const sections = getRenumberedSections();
   for (let si = 0; si < sections.length; si++) {
