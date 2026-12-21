@@ -57,8 +57,9 @@ function blankReport(templateId) {
       r.fields[b.key] = choiceText(b, "yes", "");
     }
     if (b.type === "picklist") {   // tick-box list: text is built from the ticked options
-      r.fields[b.pickKey] = b.defaultMask || b.options.map(() => "1").join("");
+      r.fields[b.pickKey] = pickMask(b, "");
       r.fields[b.key] = pickText(b, r.fields[b.pickKey]);
+      pickSyncTable(b, r.fields[b.pickKey], (k, i, v) => { if (r.tables[k] && r.tables[k][i]) r.tables[k][i].verified = v; });
     }
     if (b.type === "fieldpair") b.keys.forEach(k => { if (!(k in r.fields)) r.fields[k] = ""; });
     if (b.type === "table") r.tables[b.key] = b.items.map(() => ({ verified: "", comments: "" }));
@@ -731,9 +732,31 @@ function outputBlocks(sec) {
   return out;
 }
 
+/* Sets a Yes/No table row from code (and repaints its box if the form is on screen). */
+function setTableVerified(key, i, val) {
+  const row = report.tables[key] && report.tables[key][i];
+  if (!row) return;
+  row.verified = val;
+  const box = document.querySelector(`.cycle-box[data-tkey="${key}:${i}"]`);
+  if (box) {
+    box.className = "cycle-box " + (val === "Yes" ? "state-yes" : val === "No" ? "state-no" : "state-empty");
+    box.textContent = val || "—";
+  }
+}
+
 /* Tick-box list: the intro line plus a bullet for every ticked option. */
+function pickMask(b, raw) {   // always one 0/1 per option; options added later start from the default
+  const base = b.defaultMask || b.options.map(() => "1").join("");
+  return b.options.map((_, i) => (raw && (raw[i] === "0" || raw[i] === "1")) ? raw[i] : (base[i] || "0")).join("");
+}
+/* A tick-list can drive a Yes/No table row: Yes when any option in `yesFrom` is ticked. */
+function pickSyncTable(b, mask, setBox) {
+  if (!b.syncTable) return;
+  const yes = b.syncTable.yesFrom.some(i => mask[i] === "1");
+  setBox(b.syncTable.key, b.syncTable.row, yes ? "Yes" : "No");
+}
 function pickText(b, mask) {
-  const m = mask || b.defaultMask || b.options.map(() => "1").join("");
+  const m = pickMask(b, mask);
   if (b.plain) return b.options.filter((_, i) => m[i] !== "0").join("\n\n");   // whole paragraphs, no bullets
   const lines = b.options.filter((_, i) => m[i] !== "0").map(o => "• " + o);
   return ((b.intro ? b.intro + "\n" : "") + lines.join("\n")).trim();
@@ -968,7 +991,7 @@ function renderBlock(b) {
     list.className = "pick-list";
     const textField = renderBlock({ type: "text", key: b.key, rows: b.rows });
     const ta = textField.querySelector("textarea");
-    const mask = () => { const m = report.fields[b.pickKey] || b.defaultMask || b.options.map(() => "1").join(""); return b.options.map((_, i) => m[i] === "0" ? "0" : "1").join(""); };
+    const mask = () => pickMask(b, report.fields[b.pickKey]);
     b.options.forEach((opt, i) => {
       const lab = document.createElement("label");
       lab.className = "pick-item";
@@ -980,6 +1003,7 @@ function renderBlock(b) {
         const m = mask().split(""); m[i] = cb.checked ? "1" : "0";
         report.fields[b.pickKey] = m.join("");
         report.fields[b.key] = pickText(b, report.fields[b.pickKey]);
+        pickSyncTable(b, report.fields[b.pickKey], setTableVerified);
         ta.value = report.fields[b.key];
         autoGrow(ta);
         scheduleSave();
@@ -1115,6 +1139,7 @@ function renderBlock(b) {
       
       const box = document.createElement("div");
       box.className = "cycle-box";
+      box.dataset.tkey = b.key + ":" + i;
       const updateBoxState = () => {
         box.className = "cycle-box";
         if (row.verified === "Yes" || row.verified === true) {
