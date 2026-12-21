@@ -413,6 +413,14 @@ function autoGrow(ta) {
   ta.style.height = "auto";
   ta.style.height = (ta.scrollHeight + 2) + "px";
 }
+/* A box measured while its section was folded away (or on a hidden tab) comes out squashed.
+   Whenever a box becomes visible or changes width, grow it again if its text is cut off. */
+const taResizeObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver(entries => entries.forEach(en => {
+      const ta = en.target;
+      if (ta.clientHeight > 0 && ta.scrollHeight > ta.clientHeight + 2) autoGrow(ta);
+    }))
+  : null;
 
 function makeInput(key, type, options) {
   let el;
@@ -1007,6 +1015,7 @@ function renderBlock(b) {
       scheduleSave();
     });
     requestAnimationFrame(() => autoGrow(ta));
+    if (taResizeObserver) taResizeObserver.observe(ta);
 
     const field = document.createElement("div");
     field.className = "ta-field";
@@ -1713,6 +1722,8 @@ function paras(text) {
 const BOXED_SECTION_RE = /VISUAL CLEARANCE INSPECTION|AIRBORNE FIBRE MONITORING|NOTES AND LIMITATIONS|RE-OCCUPATION|GROUND SURFACE SOIL SAMPLING/;
 const BOXED_TEXT_KEYS = ["acmsRemaining", "scopeOfWorks", "areasInspected"];
 const FIT_PAGE_RE = /CLIENT INFORMATION|REMOVAL INFORMATION/;
+/* Class B: 5.0 and 6.0 are short, so each follows the section before on the same page when the whole section fits */
+const CLASS_B_FLOW_RE = /AIRBORNE FIBRE MONITORING|GROUND SURFACE SOIL SAMPLING/;
 const sitePlanId = () => (tpl.id === "classB" ? "appD" : "appC");                 // site layout appendix
 const isLabCertSec = id => id === "appB" || (tpl.id === "classB" && id === "appC");   // lab reports: blank border trimmed
 const isBoxTpl = () => true;   // all four reports now share the Class A format
@@ -1866,7 +1877,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || !isCertTpl() || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -1919,7 +1930,7 @@ function buildModelABase() {
     }
     // the signatures never stand alone on a page: the box's last row stays with them
     S.items.forEach((it, ii) => {
-      if (it.type === "box" && S.items[ii + 1] && S.items[ii + 1].type === "sigh" && it.rows.length) it.rows[it.rows.length - 1].keep = true;
+      if (it.type === "box" && S.items[ii + 1] && S.items[ii + 1].type === "sigh" && it.rows.length) { it.rows[it.rows.length - 1].keep = true; it.sigAfter = true; }
     });
     S.items.forEach(it => {
       if (it.type !== "box") return;
@@ -1929,7 +1940,7 @@ function buildModelABase() {
         if (r.k === "p" && next && next.k === "th") r.keep = true;            // caption stays with its table
         if (r.k === "tr" && next && next.k === "tr") r.keep = true;           // a table stays whole
         if (next && next.k === "n" && !next.num) r.keep = true;               // Class B: stage sign-off rows stay with their table
-        if (r.k === "p" && next && next.k === "p" && !(rows[i + 2] && rows[i + 2].k === "p")) r.keep = true;   // never leave one paragraph alone at the end
+        if (r.k === "p" && next && next.k === "p" && !(rows[i + 2] && rows[i + 2].k === "p") && !(it.sigAfter && i + 2 === rows.length)) r.keep = true;   // never leave one paragraph alone at the end
         if (r.k === "p") {
           const bul = t => t.k === "p" && t.text.trim().startsWith("•"), prev = rows[i - 1];
           r.first = !(prev && prev.k === "p");     // first paragraph under a title bar / table: more room above
@@ -2004,7 +2015,7 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
 function caSectionHtml(S) {
   // 2.0 / 3.0 (flow) follow the previous section after a gap; the pager decides whether they fit.
   let h = S.flow
-    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-flow="1" data-kwn="1">${esc(S.title)}</div>`
+    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
     : `<div class="ca-bar" data-newpage="1" data-kwn="1">${esc(S.title)}</div>`;
   S.items.forEach((it, i) => {
     if (it.type === "box") {
@@ -2035,7 +2046,12 @@ function paginateA(queue, wrap, f) {
     // A flowing section (2.0, 3.0) stays on this page only if all of it fits; else it starts a new page.
     if (el.dataset.flow && cur.content.children.length) {
       const group = [el];
-      for (let j = qi + 1; j < queue.length && !queue[j].matches(".ca-bar, .ca-app, .ca-gap3, [data-newpage]"); j++) group.push(queue[j]);
+      // flowbox (Class B 5.0 / 6.0): only the heading and the first box must fit; later boxes may go on the next page
+      let gaps = 0;
+      for (let j = qi + 1; j < queue.length && !queue[j].matches(".ca-bar, .ca-app, .ca-gap3, [data-newpage]"); j++) {
+        if (el.dataset.flowbox && queue[j].classList.contains("ca-gap") && ++gaps >= 2) break;
+        group.push(queue[j]);
+      }
       group.forEach(n => cur.content.appendChild(n));
       const fits = cur.content.scrollHeight <= cur.content.clientHeight;
       group.forEach(n => n.remove());
@@ -2701,7 +2717,7 @@ async function buildDocx() {
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
       if (it.type === "box") {
-        if (i) out.push(it.page ? pageCarrier() : caSpacer(130, S.flow));
+        if (i) out.push(it.page ? pageCarrier() : caSpacer(130, S.flow && !S.flowBox));
         if (!window.NO_BOX_SPLITS && it.splits && it.splits.length > 1 && it.splits.reduce((a, b) => a + b, 0) === it.rows.length) {
           /* The box runs over a page end: draw one closed box per page (bottom line on the
              page it leaves, top line on the page it continues on). */
@@ -2709,10 +2725,10 @@ async function buildDocx() {
           it.splits.forEach((n, ci) => {
             const lastPart = ci === it.splits.length - 1;
             if (ci) out.push(pageCarrier());
-            out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, true, lastPart ? i !== lastBox : false, S.pad));
+            out.push(caBoxTable({ ...it, rows: it.rows.slice(at, at + n) }, true, lastPart ? (!S.flowBox && i !== lastBox) : false, S.pad));
             at += n;
           });
-        } else out.push(caBoxTable(it, true, i !== lastBox, S.pad));
+        } else out.push(caBoxTable(it, true, !S.flowBox && i !== lastBox, S.pad));
       }
       else if (it.type === "sigh") out.push(new Paragraph({ keepNext: true, spacing: { before: 180, after: 60, line: 276 }, children: [caRun(it.text, true)] }));
       else { const more = i < S.items.length - 1; out.push(sigRow(it.text, true, more), caSpacer(120, more)); }   // compact, and the two sign-offs stay together
