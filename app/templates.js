@@ -706,33 +706,29 @@ IANZ Accredited Clearance Airborne Fibre Monitoring was conducted using the memb
         { type: "field", key: "numSamples", label: "Number of Samples" },
         { type: "fieldpair", keys: ["approxArea", "disturbanceTime"], labels: ["Approximate Area (m²)", "Disturbance Time (minutes)"], types: ["text", "text"] },
         { type: "field", key: "dcuResult", label: "Results — DCU Interior Sample (f/mL)" },
-        { type: "text", key: "monitoringStatement", rows: 5, def:
-`Monitoring Statement (KEEP / DELETE AS REQUIRED)
-
-The laboratory analysis results of the airborne asbestos fibre monitoring reported less than the minimum detection limit of the method, which is <0.01 f/mL (refer to PROLAB Airborne Asbestos Monitoring Report xxxxx). See Appendix B for details.
-
-OR
-
-The laboratory analysis results of the airborne asbestos fibre monitoring reported above the minimum detection limit of the method, which is <0.01 f/mL (refer to PROLAB Airborne Asbestos Monitoring Report xxxxx), and therefore, does not meet clearance requirements. See Appendix B for details.` }
+        { type: "choice", key: "monitoringStatement", choiceKey: "monStmtChoice", noDate: true, rows: 4,
+          yesLabel: "Below detection limit (passed)", noLabel: "Above detection limit (failed)",
+          yes:
+`The laboratory analysis results of the airborne asbestos fibre monitoring reported less than the minimum detection limit of the method, which is <0.01 f/mL (refer to PROLAB Airborne Asbestos Monitoring Report xxxxx). See Appendix B for details.`,
+          no:
+`The laboratory analysis results of the airborne asbestos fibre monitoring reported above the minimum detection limit of the method, which is <0.01 f/mL (refer to PROLAB Airborne Asbestos Monitoring Report xxxxx), and therefore, does not meet clearance requirements. See Appendix B for details.` }
       ]
     },
     {
-      id: "s5", title: "5.0 REASON FOR FAILED CLEARANCE",
+      id: "s5", defaultHidden: true, optionalLabel: "Include (failed only)", title: "5.0 REASON FOR FAILED CLEARANCE",
       blocks: [
         { type: "text", key: "failReason", rows: 5, def:
-`(DELETE SECTION IF PASSED)
-The DCU does not meet clearance requirements due to: (DELETE REASONS THAT DON'T APPLY)
+`The DCU does not meet clearance requirements due to: (DELETE REASONS THAT DON'T APPLY)
 • Presence of visible contamination
 • Incomplete decontamination
 • Airborne fibre concentrations exceeding the trace level` }
       ]
     },
     {
-      id: "s6", title: "6.0 REQUIRED REMEDIAL ACTIONS",
+      id: "s6", defaultHidden: true, optionalLabel: "Include (failed only)", title: "6.0 REQUIRED REMEDIAL ACTIONS",
       blocks: [
         { type: "text", key: "remedialActions", rows: 4, def:
-`(DELETE SECTION IF PASSED)
-• Further cleaning of all internal DCU surfaces
+`• Further cleaning of all internal DCU surfaces
 • Removal of all visible contamination
 • Re-testing following remediation` }
       ]

@@ -1108,3 +1108,5 @@ input:focus, select:focus, textarea:focus {
 .choice-date { margin-bottom: 8px; }
 .choice-date[hidden] { display: none; }
 .choice-date input { padding: 8px; font: inherit; border: 1px solid #c5d3ea; border-radius: 6px; }
+
+.optional-label { font-size: 12px; font-weight: 600; color: #2563ab; margin-right: 8px; }

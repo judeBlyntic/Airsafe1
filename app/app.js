@@ -47,7 +47,7 @@ function blankReport(templateId) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     fields: {}, tables: {}, photos: {}, attachments: {},
-    hiddenSections: [], hiddenBlocks: []
+    hiddenSections: t.sections.filter(s => s.defaultHidden).map(s => s.id), hiddenBlocks: []
   };
   t.cover.fields.forEach(f => r.fields[f.key] = f.def !== undefined ? f.def : "");
   t.sections.forEach(sec => (sec.blocks || []).forEach(b => {
@@ -775,6 +775,13 @@ function sectionCard(title, id) {
   actions.className = "section-head-actions";
 
   if (tpl) {
+    const optSec = tpl.sections.find(s => s.id === id && s.optionalLabel);
+    if (optSec) {
+      const ol = document.createElement("span");
+      ol.className = "optional-label";
+      ol.textContent = optSec.optionalLabel;
+      actions.appendChild(ol);
+    }
     const switchLabel = document.createElement("label");
     switchLabel.className = "section-switch";
     switchLabel.title = "Toggle Section Visibility";
@@ -982,7 +989,7 @@ function renderBlock(b) {
     function sync() {
       const yes = (report.fields[b.choiceKey] || "yes") !== "no";
       seg.querySelectorAll("button").forEach(x => x.classList.toggle("active", (x.dataset.val === "yes") === yes));
-      dateRow.hidden = !yes;
+      dateRow.hidden = !yes || !!b.noDate;
       di.value = report.fields[b.dateKey] || "";
     }
     function rebuild() {   // switching option or date rewrites the paragraph (still editable afterwards)
