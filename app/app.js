@@ -1887,7 +1887,7 @@ function buildModelABase() {
     if (si === 0 && tpl.cover.reportFields) {
       const more = tpl.cover.reportFields.map(k => ({ label: tpl.cover.fields.find(x => x.key === k).label, value: fieldDisplay(k) }));
       if (more.length > 1) { const [a, b] = more.splice(0, 2); open("n").push({ k: "date", l: a.label, lv: a.value, r: b.label, rv: b.value }); }
-      more.forEach(x => open("n").push({ k: "n", num: "", label: x.label, value: x.value }));   // Class B: ARCP reviewed
+      more.forEach(x => open("n").push({ k: "date", l: x.label, lv: x.value, r: "", rv: "" }));   // Class B: ARCP reviewed, lined up with Date of Issue
     }
     const blocks = outputBlocks(sec);
     for (let i = 0; i < blocks.length; i++) {
@@ -1999,7 +1999,9 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
   const at = `${edge}" data-box="${bx}" style="--pad:${pad}"${r.keep ? ` data-kwn="1"` : ""}`;   // closes the class attribute
   const lines = t => caLines(t).map(l => `<p>${esc(l)}</p>`).join("");
   switch (r.k) {
-    case "date": return `<div class="ca-row ca-date g-n${at}><div class="c-ld"><b>${esc(r.l)}:</b> ${esc(r.lv)}</div><div class="c-rv"><b>${esc(r.r)}:</b> ${esc(r.rv)}</div></div>`;
+    case "date": return r.r
+      ? `<div class="ca-row ca-date g-n${at}><div class="c-ld"><b>${esc(r.l)}:</b> ${esc(r.lv)}</div><div class="c-rv"><b>${esc(r.r)}:</b> ${esc(r.rv)}</div></div>`
+      : `<div class="ca-row ca-date g-n${at}><div class="c-ld" style="grid-column:1 / -1"><b>${esc(r.l)}:</b> ${esc(r.lv)}</div></div>`;
     case "n": return `<div class="ca-row ca-nr g-n${at}><span class="c-num">${esc(r.num)}</span><b class="c-lab">${esc(r.label)}</b><div class="c-val">${lines(r.value)}</div></div>`;
     case "bar": return `<div class="ca-row ca-sb g-${grid}${at}><span class="c-num">${esc(r.num)}</span><b class="c-tit">${esc(r.title)}</b></div>`;
     case "p": {
@@ -2636,7 +2638,9 @@ async function buildDocx() {
     const W = grid === "s" ? CA_S : CA_N, keep = r.keep || force;
     const one = (s, bold) => [caPara([caRun(s, bold)], keep)];
     let cells;
-    if (r.k === "date") cells = [
+    if (r.k === "date" && !r.r) cells = [   // one label: value pair, lined up with "Date of Issue"
+      { paras: [caPara([caRun(r.l + ": ", true), caRun(r.lv)], keep)], width: CA_W, span: W.length }];
+    else if (r.k === "date") cells = [
       { paras: [caPara([caRun(r.l + ": ", true), caRun(r.lv)], keep)], width: W[0] + W[1], span: 2 },
       { paras: [caPara([caRun(r.r + ": ", true), caRun(r.rv)], keep)], width: W[2] }];
     else if (r.k === "n") cells = [
