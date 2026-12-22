@@ -1273,3 +1273,13 @@ body.plain-tpl .review-doc[data-fmt="A"] .ca-toc b { font-weight: 400; min-width
 .f5-foot { font-size: 9px; margin-top: 16px; }
 .f5-rs { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); }
 .f5-grid th { padding: 4px 2px; }
+/* Form 5A: exactly the original colours (black lines, light grey headers, black text) */
+.a4.f5-page, .a4.f5-page * { color: #000; }
+.a4.f5-page table, .a4.f5-page td, .a4.f5-page th { border-color: #000 !important; }
+.a4.f5-page td, .a4.f5-page th { border-width: 1px; border-style: solid; }
+.a4.f5-page th { background: #e6e6e6 !important; }
+.a4.f5-page .f5-ticks td.f5-tk, .a4.f5-page .f5-ticks tr td:last-child { border: 0 !important; }
+.a4.f5-page .f5-page-of { border: 1px solid #000 !important; }
+.a4.f5-page .f5-com .f5-l { border-bottom-color: transparent !important; }
+.a4.f5-page .f5-com .f5-cm { border-top-color: transparent !important; border-bottom-color: transparent !important; }
+.a4.f5-page .f5-com .f5-cm2 { border-top-color: transparent !important; }
