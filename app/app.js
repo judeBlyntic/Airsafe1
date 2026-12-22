@@ -1049,8 +1049,11 @@ function plistGet(b) {
 }
 function plistSave(b, arr) { report.fields[b.key] = JSON.stringify(arr); scheduleSave(); }
 function renderPlist(b) {
+  const outer = document.createElement("div");
+  outer.appendChild(makeTaHistoryBar());
   const wrap = document.createElement("div");
   wrap.className = "plist";
+  outer.appendChild(wrap);
   const paint = () => {
     wrap.innerHTML = "";
     const arr = plistGet(b);
@@ -1068,7 +1071,7 @@ function renderPlist(b) {
       row.appendChild(ta);
       const x = document.createElement("button");
       x.type = "button"; x.className = "plist-x"; x.textContent = "✕"; x.title = "Remove this from the letter";
-      x.addEventListener("click", () => { pushHistory(); const a = plistGet(b); a[i].on = false; plistSave(b, a); paint(); });
+      x.addEventListener("click", () => { const a = plistGet(b); a[i].on = false; plistSave(b, a); pushHistory(); paint(); });
       row.appendChild(x);
       wrap.appendChild(row);
     });
@@ -1084,18 +1087,18 @@ function renderPlist(b) {
         bt.type = "button"; bt.className = "plist-add";
         const txt = o.it.t.replace(/\s+/g, " ").trim();
         bt.textContent = "＋ " + (txt.length > 70 ? txt.slice(0, 70) + "…" : txt);
-        bt.addEventListener("click", () => { pushHistory(); const a = plistGet(b); a[o.i].on = true; plistSave(b, a); paint(); });
+        bt.addEventListener("click", () => { const a = plistGet(b); a[o.i].on = true; plistSave(b, a); pushHistory(); paint(); });
         box.appendChild(bt);
       });
       wrap.appendChild(box);
     }
     const add = document.createElement("button");
     add.type = "button"; add.className = "plist-new"; add.textContent = "＋ Add your own paragraph";
-    add.addEventListener("click", () => { pushHistory(); const a = plistGet(b); a.push({ t: "", b: false, on: true }); plistSave(b, a); paint(); const t = wrap.querySelectorAll("textarea"); if (t.length) t[t.length - 1].focus(); });
+    add.addEventListener("click", () => { const a = plistGet(b); a.push({ t: "", b: false, on: true }); plistSave(b, a); pushHistory(); paint(); const t = wrap.querySelectorAll("textarea"); if (t.length) t[t.length - 1].focus(); });
     wrap.appendChild(add);
   };
   paint();
-  return wrap;
+  return outer;
 }
 function renderScenario(b) {
   const wrap = document.createElement("div");
@@ -1114,13 +1117,12 @@ function renderScenario(b) {
     const sc = LOA_SCENARIOS[sel.value];
     if (!sc) { alert("Choose the situation first."); return; }
     if ((report.fields.reason || report.fields.regs || report.fields.immediate || "").trim() && !confirm("This replaces the Reason, Regulation and Immediate Action text. Carry on? (Undo will bring it back.)")) return;
-    pushHistory();
     report.fields[b.key] = sel.value;
     report.fields.reason = sc.reason; report.fields.regs = sc.regs; report.fields.immediate = sc.immediate;
     const recs = plistGet({ key: "recs", items: [] });
     recs.forEach(it => { if (it.air) it.on = !!sc.airOn; });
     report.fields.recs = JSON.stringify(recs);
-    syncFieldBoxes(); scheduleSave();
+    pushHistory(); renderEdit(); scheduleSave();
   });
   wrap.appendChild(go);
   const note = document.createElement("div");
@@ -1202,9 +1204,8 @@ function renderObs(b) {
   go.type = "button"; go.className = "scen-go"; go.textContent = "Write the sentences";
   go.addEventListener("click", () => {
     if ((report.fields.background || "").trim() && !confirm("This replaces the Background text below. Carry on? (Undo will bring it back.)")) return;
-    pushHistory();
     report.fields.background = obsSentences(obsSelGet());
-    syncFieldBoxes(); scheduleSave();
+    pushHistory(); syncFieldBoxes(); scheduleSave();
   });
   wrap.appendChild(go);
   return wrap;
@@ -1385,6 +1386,7 @@ function renderBlock(b) {
     h.textContent = b.title;
     wrap.appendChild(h);
     if (b.caption) { const cap = document.createElement("div"); cap.className = "table-caption"; cap.textContent = b.caption; wrap.appendChild(cap); }
+    wrap.appendChild(makeTaHistoryBar());
     const holder = document.createElement("div");
     holder.className = "grid-scroll";
     wrap.appendChild(holder);
@@ -1403,14 +1405,14 @@ function renderBlock(b) {
           ta.rows = 2; ta.spellcheck = true; ta.lang = "en";
           ta.value = row[ci] || "";
           if (b.tall) { ta.rows = 4; requestAnimationFrame(() => autoGrow(ta)); if (taResizeObserver) taResizeObserver.observe(ta); }
-          ta.addEventListener("input", () => { pushHistory(); row[ci] = ta.value; if (b.tall) autoGrow(ta); scheduleSave(); });
+          ta.addEventListener("input", () => { recordTyping(); row[ci] = ta.value; if (b.tall) autoGrow(ta); scheduleSave(); });
           td.appendChild(ta); tr.appendChild(td);
         });
         const tdx = document.createElement("td");
         tdx.className = "grid-x";
         const del = document.createElement("button");
         del.type = "button"; del.className = "grid-del"; del.title = "Remove this row"; del.textContent = "✕";
-        del.addEventListener("click", () => { pushHistory(); rows.splice(ri, 1); scheduleSave(); draw(); });
+        del.addEventListener("click", () => { rows.splice(ri, 1); pushHistory(); scheduleSave(); draw(); });
         tdx.appendChild(del); tr.appendChild(tdx);
         tb.appendChild(tr);
       });
@@ -1418,7 +1420,7 @@ function renderBlock(b) {
       holder.appendChild(tbl);
       const add = document.createElement("button");
       add.type = "button"; add.className = "grid-add"; add.textContent = "+ Add row";
-      add.addEventListener("click", () => { pushHistory(); rows.push(b.cols.map(() => "")); scheduleSave(); draw(); });
+      add.addEventListener("click", () => { rows.push(b.cols.map(() => "")); pushHistory(); scheduleSave(); draw(); });
       holder.appendChild(add);
     };
     draw();
