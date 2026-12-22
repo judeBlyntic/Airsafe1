@@ -134,6 +134,7 @@ function blankReport(templateId) {
       r.fields[b.key] = pickText(b, r.fields[b.pickKey]);
       pickSyncTable(b, r.fields[b.pickKey], (k, i, v) => { if (r.tables[k] && r.tables[k][i]) r.tables[k][i].verified = v; });
     }
+    if (b.type === "plist") r.fields[b.key] = JSON.stringify(b.items);   // removable paragraphs / bullets
     if (b.type === "fieldpair") b.keys.forEach(k => { if (!(k in r.fields)) r.fields[k] = ""; });
     if (b.type === "grid") r.grids[b.key] = (b.rows || []).map(row => row.slice());   // add/remove-row table: starts with the example rows
     if (b.type === "table") r.tables[b.key] = b.items.map((_, i) => ({ verified: (b.verified && b.verified[i]) || "", comments: (b.comments && b.comments[i]) || "" }));
@@ -1035,6 +1036,180 @@ function getRenumberedSections() {
   });
 }
 
+
+/* ---- Letter of Advice helpers: removable paragraph lists, situation picker, site-observation buttons ---- */
+function syncFieldBoxes() {   // refresh text boxes after code changed report.fields
+  document.querySelectorAll("textarea[data-fkey]").forEach(t => { t.value = report.fields[t.dataset.fkey] || ""; autoGrow(t); });
+}
+function plistGet(b) {
+  try { const a = JSON.parse(report.fields[b.key]); if (Array.isArray(a)) return a; } catch (e) {}
+  let items = b.items;
+  if (!items || !items.length) tpl.sections.forEach(sc => (sc.blocks || []).forEach(x => { if (x.type === "plist" && x.key === b.key) items = x.items; }));
+  return (items || []).map(x => Object.assign({}, x));
+}
+function plistSave(b, arr) { report.fields[b.key] = JSON.stringify(arr); scheduleSave(); }
+function renderPlist(b) {
+  const wrap = document.createElement("div");
+  wrap.className = "plist";
+  const paint = () => {
+    wrap.innerHTML = "";
+    const arr = plistGet(b);
+    arr.forEach((it, i) => {
+      if (!it.on) return;
+      const row = document.createElement("div");
+      row.className = "plist-row";
+      const ta = document.createElement("textarea");
+      ta.rows = 2; ta.spellcheck = true; ta.lang = "en";
+      ta.value = it.t;
+      ta.addEventListener("input", () => { recordTyping(); const a = plistGet(b); a[i].t = ta.value; plistSave(b, a); autoGrow(ta); });
+      requestAnimationFrame(() => autoGrow(ta));
+      if (taResizeObserver) taResizeObserver.observe(ta);
+      if (it.b) { const dot = document.createElement("span"); dot.className = "plist-dot"; dot.textContent = "•"; row.appendChild(dot); }
+      row.appendChild(ta);
+      const x = document.createElement("button");
+      x.type = "button"; x.className = "plist-x"; x.textContent = "✕"; x.title = "Remove this from the letter";
+      x.addEventListener("click", () => { pushHistory(); const a = plistGet(b); a[i].on = false; plistSave(b, a); paint(); });
+      row.appendChild(x);
+      wrap.appendChild(row);
+    });
+    const off = arr.map((it, i) => ({ it, i })).filter(o => !o.it.on);
+    if (off.length) {
+      const box = document.createElement("div");
+      box.className = "plist-off";
+      const h = document.createElement("div");
+      h.className = "plist-off-h"; h.textContent = "Removed (tap to add back):";
+      box.appendChild(h);
+      off.forEach(o => {
+        const bt = document.createElement("button");
+        bt.type = "button"; bt.className = "plist-add";
+        const txt = o.it.t.replace(/\s+/g, " ").trim();
+        bt.textContent = "＋ " + (txt.length > 70 ? txt.slice(0, 70) + "…" : txt);
+        bt.addEventListener("click", () => { pushHistory(); const a = plistGet(b); a[o.i].on = true; plistSave(b, a); paint(); });
+        box.appendChild(bt);
+      });
+      wrap.appendChild(box);
+    }
+    const add = document.createElement("button");
+    add.type = "button"; add.className = "plist-new"; add.textContent = "＋ Add your own paragraph";
+    add.addEventListener("click", () => { pushHistory(); const a = plistGet(b); a.push({ t: "", b: false, on: true }); plistSave(b, a); paint(); const t = wrap.querySelectorAll("textarea"); if (t.length) t[t.length - 1].focus(); });
+    wrap.appendChild(add);
+  };
+  paint();
+  return wrap;
+}
+function renderScenario(b) {
+  const wrap = document.createElement("div");
+  wrap.className = "scen";
+  const lab = document.createElement("label");
+  lab.className = "field-label"; lab.textContent = b.label;
+  wrap.appendChild(lab);
+  const sel = document.createElement("select");
+  const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Choose the situation…"; sel.appendChild(o0);
+  Object.keys(LOA_SCENARIOS).forEach(k => { const o = document.createElement("option"); o.value = k; o.textContent = k; sel.appendChild(o); });
+  sel.value = report.fields[b.key] || "";
+  wrap.appendChild(sel);
+  const go = document.createElement("button");
+  go.type = "button"; go.className = "scen-go"; go.textContent = "Fill in the paragraphs";
+  go.addEventListener("click", () => {
+    const sc = LOA_SCENARIOS[sel.value];
+    if (!sc) { alert("Choose the situation first."); return; }
+    if ((report.fields.reason || report.fields.regs || report.fields.immediate || "").trim() && !confirm("This replaces the Reason, Regulation and Immediate Action text. Carry on? (Undo will bring it back.)")) return;
+    pushHistory();
+    report.fields[b.key] = sel.value;
+    report.fields.reason = sc.reason; report.fields.regs = sc.regs; report.fields.immediate = sc.immediate;
+    const recs = plistGet({ key: "recs", items: [] });
+    recs.forEach(it => { if (it.air) it.on = !!sc.airOn; });
+    report.fields.recs = JSON.stringify(recs);
+    syncFieldBoxes(); scheduleSave();
+  });
+  wrap.appendChild(go);
+  const note = document.createElement("div");
+  note.className = "scen-note"; note.textContent = "Fills Reason, Regulation requirements and Immediate Action only. Everything stays editable. Check every sentence against what you actually found.";
+  wrap.appendChild(note);
+  return wrap;
+}
+function obsSelGet() { try { const o = JSON.parse(report.fields.backgroundSel); if (o && typeof o === "object") return o; } catch (e) {} return {}; }
+function obsSentences(sel) {
+  const f = report.fields;
+  const client = (f.clientCompany || "").trim() || (f.contact || "").trim() || "the client";
+  const list = a => a.length < 2 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+  const out = [];
+  const inA = (sel.areasIn || []).concat(sel.otherIn || []), exA = (sel.areasEx || []).concat(sel.otherEx || []);
+  const where = [];
+  if (inA.length) where.push("internal areas (" + list(inA) + ")");
+  if (exA.length) where.push("external areas (" + list(exA) + ")");
+  const purpose = sel.purpose || OBS_PURPOSE[0];
+  out.push(`It was understood that ${client} wanted AirSafe to carry out ${purpose}` + (where.length ? " of the " + list(where) : "") + ".");
+  const obs = (sel.obs || []).concat(sel.otherObs || []);
+  if (obs.length) out.push(`During the site inspection${f.inspectionDate ? " on " + fmtDate(f.inspectionDate) : ""}, AirSafe observed ${list(obs)}.`);
+  return out.join(" ");
+}
+function renderObs(b) {
+  const wrap = document.createElement("div");
+  wrap.className = "obs";
+  const lab = document.createElement("label");
+  lab.className = "field-label"; lab.textContent = "Tap the options that apply, then press “Write the sentences”. You can edit the text afterwards.";
+  wrap.appendChild(lab);
+  const save = sel => { report.fields.backgroundSel = JSON.stringify(sel); scheduleSave(); };
+  const group = (title, key, opts, single) => {
+    const g = document.createElement("div"); g.className = "obs-group";
+    const h = document.createElement("div"); h.className = "obs-h"; h.textContent = title; g.appendChild(h);
+    const chips = document.createElement("div"); chips.className = "obs-chips"; g.appendChild(chips);
+    const paintChips = () => {
+      chips.innerHTML = "";
+      const sel = obsSelGet();
+      const cur = single ? [sel[key] || OBS_PURPOSE[0]] : (sel[key] || []);
+      opts.forEach(o => {
+        const c = document.createElement("button");
+        c.type = "button"; c.className = "obs-chip" + (cur.includes(o) ? " on" : ""); c.textContent = o;
+        c.addEventListener("click", () => {
+          const s2 = obsSelGet();
+          if (single) s2[key] = o;
+          else { const a = s2[key] || []; const k = a.indexOf(o); if (k >= 0) a.splice(k, 1); else a.push(o); s2[key] = a; }
+          save(s2); paintChips();
+        });
+        chips.appendChild(c);
+      });
+    };
+    paintChips();
+    if (!single) {
+      const ok = key === "areasIn" ? "otherIn" : key === "areasEx" ? "otherEx" : "otherObs";
+      const row = document.createElement("div"); row.className = "obs-other";
+      const inp = document.createElement("input"); inp.type = "text"; inp.placeholder = "Something else… (type, then press Add)";
+      const addBtn = document.createElement("button"); addBtn.type = "button"; addBtn.textContent = "Add";
+      const shown = document.createElement("div"); shown.className = "obs-chips";
+      const paintOther = () => {
+        shown.innerHTML = "";
+        (obsSelGet()[ok] || []).forEach((t, i) => {
+          const c = document.createElement("button"); c.type = "button"; c.className = "obs-chip on"; c.textContent = t + "  ✕";
+          c.addEventListener("click", () => { const s2 = obsSelGet(); s2[ok].splice(i, 1); save(s2); paintOther(); });
+          shown.appendChild(c);
+        });
+      };
+      const doAdd = () => { const t = inp.value.trim(); if (!t) return; const s2 = obsSelGet(); (s2[ok] = s2[ok] || []).push(t); save(s2); inp.value = ""; paintOther(); };
+      addBtn.addEventListener("click", doAdd);
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } });
+      row.appendChild(inp); row.appendChild(addBtn);
+      g.appendChild(shown); g.appendChild(row); paintOther();
+    }
+    return g;
+  };
+  wrap.appendChild(group("What AirSafe was asked to do", "purpose", OBS_PURPOSE, true));
+  wrap.appendChild(group("Internal areas looked at", "areasIn", OBS_IN));
+  wrap.appendChild(group("External areas looked at", "areasEx", OBS_EX));
+  wrap.appendChild(group("What was observed", "obs", OBS_SEEN));
+  const go = document.createElement("button");
+  go.type = "button"; go.className = "scen-go"; go.textContent = "Write the sentences";
+  go.addEventListener("click", () => {
+    if ((report.fields.background || "").trim() && !confirm("This replaces the Background text below. Carry on? (Undo will bring it back.)")) return;
+    pushHistory();
+    report.fields.background = obsSentences(obsSelGet());
+    syncFieldBoxes(); scheduleSave();
+  });
+  wrap.appendChild(go);
+  return wrap;
+}
+
 function renderBlock(b) {
   if (b.type === "sub") {
     const h = document.createElement("div");
@@ -1097,6 +1272,9 @@ function renderBlock(b) {
     wrap.appendChild(textField);
     return wrap;
   }
+  if (b.type === "plist") return renderPlist(b);
+  if (b.type === "scenario") return renderScenario(b);
+  if (b.type === "obs") return renderObs(b);
   if (b.type === "choice") {
     const wrap = document.createElement("div");
     wrap.className = "choice-block";
@@ -1156,6 +1334,7 @@ function renderBlock(b) {
     ta.spellcheck = true;
     ta.lang = "en";
     ta.value = report.fields[b.key] || "";
+    ta.dataset.fkey = b.key;
     ta.addEventListener("input", () => {
       let val = ta.value.replace(/(?<=\d|\b)m2\b/gi, (match) => match[0] === 'M' ? 'M²' : 'm²');
       if (val !== ta.value) {
@@ -2883,9 +3062,8 @@ function letterModel() {
   H("Recommendations");
   if (lines(f.immediate).length) { SUB("Immediate Action"); items.push({ t: "p", text: "AirSafe recommends the following measures to be actioned immediately:" }); P(f.immediate, true); }
   SUB("Recommended Remedial Action");
-  P(f.remedial1); P(f.remedial2); P(f.remedialList); P(f.extraMeasures, true);
-  P(f.airMonitoring); P(f.airOptional); P(f.independence); P(f.remedialExtra);
-  ["closing1", "closing2", "closing3", "closing4", "closing5"].forEach(k => P(f[k]));
+  plistGet({ key: "recs", items: [] }).filter(x => x.on && String(x.t || "").trim()).forEach(x => P(x.t, x.b));
+  plistGet({ key: "closingList", items: [] }).filter(x => x.on && String(x.t || "").trim()).forEach(x => P(x.t, x.b));
   if (items.length && (items[items.length - 1].t === "p" || items[items.length - 1].t === "bul")) items[items.length - 1].keep = true;   // the last paragraph stays with the sign-off
   items.push({ t: "sign", lines: String(f.signoff || "").split(/\r?\n/) });
   const addr = lines(f.recipientAddress);
