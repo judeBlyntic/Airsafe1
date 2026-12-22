@@ -766,5 +766,123 @@ While AirSafe carries out the work to the best of our ability, AirSafe shall hav
   ]
 };
 
-const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, failed: TPL_FAILED, dcu: TPL_DCU };
-const TEMPLATE_ORDER = ["classA", "classB", "failed", "dcu"];
+
+/* =========================================================================
+   CLASS B (UNLICENSED, UNDER 10 m2) CLEARANCE CERTIFICATE
+   Built from the Class B certificate: same cover, look, flow rules and appendices,
+   with the wording of the AirSafe <10 m2 unlicensed removal template.
+   ========================================================================= */
+const TPL_CLASS_BU = (() => {
+  const t = JSON.parse(JSON.stringify(TPL_CLASS_B));
+  const sec = id => t.sections.find(s => s.id === id);
+  const blk = (s, key) => s.blocks.find(b => b.key === key);
+  Object.assign(t, {
+    id: "classBU",
+    tileName: "Clearance Certificate — Class B Unlicensed (<10m²)",
+    shortName: "Class B Unlicensed Clearance Certificate",
+    subtitle: "ACC 2026 — Class B Unlicensed under 10m²",
+    docTitle: "ASBESTOS CLEARANCE CERTIFICATE",
+    fileLabel: "Asbestos_Clearance_Certificate_ClassB_Unlicensed"
+  });
+  t.cover = { fields: COMMON_COVER(true, true), reportFields: ["dateOfIssue", "workOrder"] };
+  const UNLIC = "N/A – unlicensed removal under 10m²";
+
+  /* 1.0 ARCP and WorkSafe Notification reviewed + 1.1 summary */
+  const s1 = sec("s1");
+  s1.title = "1.0 ARCP AND WORKSAFE NOTIFICATION REVIEWED";
+  s1.blocks = [
+    { type: "text", key: "unlicNote", rows: 3, def: "[IMPORTANT NOTE: This removal involved less than 10 m² of non-friable asbestos-containing material. As such, the work did not require notification to WorkSafe New Zealand or a licensed Asbestos Removal Control Plan (ARCP) under the Health and Safety at Work (Asbestos) Regulations 2016.]" },
+    { type: "table", key: "t10", title: "Documentation reviewed", itemHeader: "Documentation", verHeader: "Yes / No / N/A",
+      items: ["Asbestos Removal Control Plan (ARCP)", "WorkSafe Notification", "Scope of Works/ Work Plan"],
+      verified: ["N/A", "N/A", "Yes"],
+      comments: ["Not required for <10m² non-friable removal", "Not required for <10m² non-friable removal", "Confirmed via client instruction and site walkover"] },
+    { type: "sub", text: "1.1 Summary" },
+    { type: "text", key: "summary", rows: 12, def:
+`This Clearance Certificate certifies that, in the opinion of Ahmad Shendi (Licence No. AA17040065) of AirSafe Ltd, the following location is fit for re-occupation. Furthermore, Ahmad Shendi of AirSafe Ltd is of the opinion that as far as can be determined from the clearance inspection, the asbestos removal area does not pose a risk to health and safety from exposure to asbestos. Relevant documentation (including ARCP where applicable, WorkSafe Notification where applicable, and/or the contractor's scope of works) was reviewed to confirm the materials and areas to be inspected.
+
+Please note; it is vitally important to note that this certificate is specifically for the scope of works (NAME AREA AND ITEMS) removal as defined in Section 3.6 of this report. This certificate does not cover, and should not be interpreted as a clearance for, any other areas or materials elsewhere on the property.
+
+[IF IN-SITU ITEMS PRESENT] Strongly suspected asbestos [state type, e.g., fibre cement sheet] located [state exact location, e.g., directly adjacent to the deck on the exterior wall] was not included within the scope of works and therefore remains in-situ. Refer to Section 4.3 for details and recommendations. Any future works that may disturb this material must be undertaken by a competent person. If the material is non-friable (Class B) and exceeds 10m², or if the material is friable (Class A) in any quantity, a licensed asbestos removal contractor will be required.
+
+Please note; all of AirSafe’s document(s) and/or information, including Clearance Inspection Certificates and reports, cannot be reproduced or reviewed except in full. All documents and reports are prepared for the client’s objectives and scope of works, and thus should not be used by any third party as a basis for future decision-making.` }
+  ];
+
+  /* 3.0 removal information */
+  const s3 = sec("s3");
+  const f33 = blk(s3, "supervisor"), f34 = blk(s3, "removalCompany");
+  f33.label = "3.3 Asbestos Removal Company Supervisor Name (and Permit Number if licensed)"; f33.def = UNLIC;
+  f34.label = "3.4 Asbestos Removal Company Name (and Permit Number if licensed)"; f34.def = UNLIC;
+  blk(s3, "scopeOfWorks").def =
+`[NOTE: The following removals were <10m² in total area and were undertaken as unlicensed asbestos removal works.]
+
+The list of removed non-friable Asbestos Containing Materials (ACMs):
+• xxxx
+• xxxx
+• xxxx
+
+Total quantity removed: `;
+
+  /* 4.0 visual clearance inspection */
+  const s4 = sec("s4");
+  blk(s4, "inspectionDetails").def =
+`Following the completion of all asbestos removal activities (see Section 3.6 of this Clearance Certificate for details), AirSafe conducted a visual clearance inspection of the defined work area(s). The inspection was carried out with reference to the Health and Safety at Work (Asbestos) Regulations 2016, the Approved Code of Practice for the Management and Removal of Asbestos (Nov 2016), and current WorkSafe New Zealand guidance.
+
+[NOTE: For this <10m² non-friable removal, no ARCP or WorkSafe Notification was required. The scope of works was confirmed via client instruction and visual site identification prior to and during the clearance inspection.]`;
+  blk(s4, "overview").def =
+`It is the opinion of the AirSafe assessor that, based on a visual clearance inspection undertaken as far as reasonably practicable, the ACMs as mentioned in the Clearance Certificate (Section 3.6) have been removed to an acceptable industry standard. As far as can be determined from the clearance inspection, the asbestos removal area does not pose a risk to health and safety from exposure to asbestos.
+
+"As far as reasonably practicable", the defined area/s of prior ACMs (see Section 3.6) have been visually inspected (including within one metre of visible and accessible surrounding area) and are considered to be free of visible residual/remnant ACM debris.
+
+See Appendix A for attached Photographs prior and following the removal of ACMs.`;
+  const t421 = blk(s4, "t421");
+  t421.items = ["WorkSafe Notification Viewed (if applicable)", "ARCP Viewed (if applicable)", "Site Layout Diagram Accurate",
+    "Scope Matches Works Undertaken", "Removal Area Clearly Defined", "Waste/Transit Routes Identified"];
+  t421.verified = ["N/A", "N/A", "Yes", "Yes", "Yes", "Yes"];
+  t421.comments = ["Not required for <10m²", "Not required for <10m²", "Confirmed via client instruction", "", "", ""];
+  const i43 = s4.blocks.findIndex(b => b.type === "sub" && /4\.3/.test(b.text));
+  s4.blocks.splice(i43 + 1, 1, { type: "choice", key: "acmsRemaining", choiceKey: "acmsChoice", noDate: true, rows: 10,
+    yesLabel: "No in-situ ACMs observed", noLabel: "In-situ ACM next to the work area",
+    yes: "No additional in-situ asbestos-containing materials were identified as part of this limited-scope clearance inspection. This clearance inspection was restricted to the specific removal areas defined in Section 3.6. A full building asbestos survey was not undertaken as part of this scope of works.",
+    no:
+`The following (presumed) ACM(s) were not included within the scope of works for this project and therefore remain in-situ:
+
+• [e.g., Presumed fibre cement cladding located on the exterior wall directly adjacent to the removed deck]
+
+It is the recommendation of Ahmad Shendi of AirSafe that the suspected/presumed ACMs mentioned above are noted in a site Asbestos Register and (if applicable) integrated into an associated Asbestos Management Plan (AMP) or monitored and maintained in good condition. Any future works likely to disturb these materials must be undertaken by a competent person. If the material is non-friable (Class B) and exceeds 10m², or if the material is friable (Class A) in any quantity, a licensed asbestos removal contractor will be required.
+
+Please see (Appendix A) for photos of the in-situ material.` });
+  s4.blocks[i43].toggle = undefined;
+
+  /* 5.0 monitoring: the "not requested" wording for <10m² */
+  const s5 = sec("s5");
+  blk(s5, "wipMonitoring").no = "Work In Progress Airborne Fibre Monitoring was not requested by the client for this scope of works. It was viewed by AirSafe as not being an essential component for the completion of the clearance inspection for this <10m² non-friable removal. Therefore, it does not constitute a part of this Clearance Certificate.";
+  blk(s5, "clearanceMonitoring").no = "Clearance Airborne Fibre Monitoring was not requested by the client for this scope of works. It was viewed by AirSafe as not being an essential component for the completion of the clearance inspection for this <10m² non-friable removal. Therefore, it does not constitute a part of this Clearance Certificate.";
+
+  /* no soil-sampling section in this template: Notes becomes 6.0, Re-occupation 7.0 */
+  t.sections = t.sections.filter(s => s.id !== "s6");
+  const s7 = sec("s7"); s7.id = "s6"; s7.title = "6.0 NOTES AND LIMITATIONS";
+  blk(s7, "notesLimitations").def = ["All inspections are conducted in a professional manner, with due diligence and proper care. However, due to the incommensurate costs of potential damages or liability in relation to the cost of our consultancy services, AirSafe is unable to guarantee that all related ACMs and its associated hazard issues have been identified and/or addressed.",
+    "This Clearance Certificate and any visual inspection mentioned are specifically limited to both visible and accessible above ground surfaces only.",
+    "This Visual Clearance Inspection and Certificate is only for visible Asbestos containing materials within the areas inspected (see Section 3.6).",
+    "Unless specified, this Clearance Certificate does not represent a thorough site survey for Asbestos and therefore does not guarantee that any debris and/or dust present in and around the inspected former Asbestos work locations (see Section 3.6 and Section 3.7) are free of Asbestos.",
+    "Due to the nature of this inspection, it is likely that Asbestos containing/suspected materials could potentially be discovered below the ground surface and/or located in areas which were inaccessible or visually obscured during the inspection. AirSafe recommends the client or any other third party to consult professional advice from a qualified asbestos assessor if any suspected asbestos containing materials are discovered. Access to the area(s) should be restricted until professional advice has been sought from a qualified assessor such as AirSafe.",
+    "The nature of any structural framing surfaces such as rough-sawn/coarse timber framing or surfaces such as irregular, porous concrete, fibrous underlay to structural framing, or any other materials with similar characteristics mentioned in (see Section 3.7) has the potential to hold on to Asbestos Containing Dust (ACD). Therefore, while considering that such surfaces have been sprayed with PVA solution and HEPA vacuumed, AirSafe cannot guarantee that all ACD has been eliminated/cleared from the above-mentioned surfaces (see Section 3.7) and thus, does not constitute a part of this Clearance Certificate.",
+    "While conducting the Visual Inspection, the client did not request any Soil/ground samples to be collected from the former ACMs inspection areas mentioned in (Section 3.6).  It was also viewed by AirSafe, as not being an essential component for the completion of the Clearance Inspection. As a result, the collection and analysis of validation Soil/ground samples was not undertaken and therefore, it does not constitute a part of this Clearance Certificate. [DELETE HIGHLIGHTED SECTION IF NOT APPLICABLE OR ELEBORATE OF SITUATION].",
+    "The Visual Inspection describes the observed conditions within the areas inspected upon the completion of remediation works. The inspection is dependent upon site conditions at the time. There is a possibility that site conditions may change as a result of further site works or activities, or natural unforeseen events in the future, and therefore this Clearance Certificate must not be considered accurate beyond the time of inspection.",
+    "AirSafe accepts no responsibility or liability for the work carried out by the Asbestos Removal Contractor and the completeness of the Asbestos removal works.",
+    "It is the obligation of the appointed Asbestos removal contractor to ensure the safety of their work and that it is completed competently by skilled and qualified staff. Furthermore, it is also their responsibility to abide by any laws, by-laws, methods and standards to the relevant legislation and codes of practice and that they seek all necessary approvals prior to commencing work.",
+    "This Clearance Certificate is limited to visible and accessible above ground surfaces only. The ground surface areas immediately below the removal area was surrounded by dense vegetation and long grass and were not visible or accessible at the time of the visual inspection. These areas were visually obscured and therefore not included in this Clearance Certificate. [DELETE HIGHLIGHTED SECTION IF NOT APPLICABLE OR ELEBORATE OF SITUATION].",
+    "This Clearance Certificate is limited to visible and accessible areas only. As areas beneath the subfloor area adjacent to the work area were not accessible, they were excluded from this Clearance Certificate. [DELETE HIGHLIGHTED SECTION IF NOT APPLICABLE OR ELEBORATE OF SITUATION].",
+    "This clearance inspection was undertaken for a <10m² non-friable asbestos removal, which does not require a licensed asbestos removal contractor, an Asbestos Removal Control Plan (ARCP), or notification to WorkSafe New Zealand under the Health and Safety at Work (Asbestos) Regulations 2016. This certificate is issued on that basis and should not be interpreted as a clearance for licensed asbestos removal works.",
+    "This document should not be utilized or relied upon for any purpose, unless the individual or party acknowledges on behalf of themselves and all other legal bodies they represent, the explicit acceptance and approval of the exclusions and limitations mentioned within this document."].join("\n\n");
+  const s8 = sec("s8"); s8.id = "s7"; s8.title = "7.0 RE-OCCUPATION";
+  blk(s8, "reoccupation").def = ["AirSafe is of the opinion that, based on a visual clearance inspection undertaken as far as reasonably practicable, the asbestos to the scope of works specified removal work area(s)/location(s) mentioned within Section 3.6 have been removed to an acceptable industry standard. Furthermore, AirSafe is of the opinion that as far as can be determined from the clearance inspection, the asbestos removal area does not pose a risk to health and safety from exposure to asbestos. Accordingly, AirSafe is of the opinion that the area(s)/location(s) is suitable to re-occupy and for normal works to commence (Please refer to the limitations in Section 6.0 and ACM(s) remaining in-situ Section 4.3).",
+    "“As far as reasonably practicable”, the defined area/s of former ACMs (see Section 3.6) have been visually inspected (including within one metre of accessible surrounding space) and are considered to be free of visible residual/remnant ACM debris.",
+    "“As far as reasonably practicable”, the visible and accessible waste and transit routes have been inspected and no visible asbestos debris was found.",
+    "All of AirSafe’s document(s) and/or information, including Clearance Inspection Certificates and reports, cannot be reproduced or reviewed except in full. All documents and reports are prepared for the client’s objectives and scope of works, and thus should not be used by any third party as a basis for future decision-making.",
+    "While AirSafe carries out the work to the best of our ability, AirSafe shall have no liability to the Client and/or other associated third parties whatsoever for any loss, damage or expenses arising out of the performance or non-performance of the service."].join("\n\n");
+  return t;
+})();
+
+const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, classBU: TPL_CLASS_BU, failed: TPL_FAILED, dcu: TPL_DCU };
+const TEMPLATE_ORDER = ["classA", "classB", "classBU", "failed", "dcu"];

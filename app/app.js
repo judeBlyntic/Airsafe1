@@ -62,7 +62,7 @@ function blankReport(templateId) {
       pickSyncTable(b, r.fields[b.pickKey], (k, i, v) => { if (r.tables[k] && r.tables[k][i]) r.tables[k][i].verified = v; });
     }
     if (b.type === "fieldpair") b.keys.forEach(k => { if (!(k in r.fields)) r.fields[k] = ""; });
-    if (b.type === "table") r.tables[b.key] = b.items.map(() => ({ verified: "", comments: "" }));
+    if (b.type === "table") r.tables[b.key] = b.items.map((_, i) => ({ verified: (b.verified && b.verified[i]) || "", comments: (b.comments && b.comments[i]) || "" }));
   }));
   t.sections.forEach(sec => {
     if (sec.photos) {
@@ -1803,10 +1803,11 @@ const CLASS_B_FLOW_RE = /AIRBORNE FIBRE MONITORING|GROUND SURFACE SOIL SAMPLING/
    Only when 3.0 is too long to share a page with 2.0 does 2.0 go under 1.0 and 3.0 start a new page. */
 const CLASS_B_PAIR_RE = /CLIENT INFORMATION/;
 let lastPairSplit = false;   // set by the last pagination: true = 3.0 was too long to sit with 2.0
-const sitePlanId = () => (tpl.id === "classB" ? "appD" : "appC");                 // site layout appendix
-const isLabCertSec = id => id === "appB" || (tpl.id === "classB" && id === "appC");   // lab reports: blank border trimmed
+const isClassBFam = () => tpl.id === "classB" || tpl.id === "classBU";
+const sitePlanId = () => (isClassBFam() ? "appD" : "appC");                 // site layout appendix
+const isLabCertSec = id => id === "appB" || (isClassBFam() && id === "appC");   // lab reports: blank border trimmed
 const isBoxTpl = () => true;   // all four reports now share the Class A format
-const isCertTpl = () => tpl.id === "classA" || tpl.id === "classB";
+const isCertTpl = () => tpl.id === "classA" || isClassBFam();
 // The summary (1.2 in Class A, 1.1 in Class B) is boxed too.
 const isBoxedText = key => isBoxTpl() && (BOXED_TEXT_KEYS.includes(key) || key === "summary");
 
@@ -1976,7 +1977,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) || tpl.id === "failed" || tpl.id === "dcu", pair: (tpl.id === "classB" || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || tpl.id === "failed" || tpl.id === "dcu", pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -2350,7 +2351,7 @@ function renderReview() {
   // Class A/B: 4.3 ACMs Remaining, 5.0 Airborne Fibre Monitoring and 6.0/7.0 Notes
   // and Limitations must each stand alone on their own A4 page(s), separate from
   // whatever precedes or follows them.
-  const soloSecIds = (tpl.id === "classA" || tpl.id === "classB")
+  const soloSecIds = (tpl.id === "classA" || isClassBFam())
     ? tpl.sections.filter(s => s.title.includes("AIRBORNE FIBRE MONITORING") || s.title.includes("NOTES AND LIMITATIONS")).map(s => s.id)
     : [];
   let soloPending = false;
@@ -2843,7 +2844,7 @@ async function buildDocx() {
     /* A main section starts a new page, except 2.0 and 3.0 (flow): they follow 12pt below the
        previous section and are kept together, so Word moves them to a new page only when the
        whole section does not fit. Boxes sit 6.5pt apart. */
-    const out = first ? [] : [S.flow && !(S.startsPage && (tpl.id === "failed" || tpl.id === "dcu")) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
+    const out = first ? [] : [S.flow && !(S.startsPage && (tpl.id === "failed" || tpl.id === "dcu" || isClassBFam())) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
     out.push(caHeadBar(S.title), caSpacer(130, true));
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
@@ -2911,7 +2912,7 @@ async function buildDocx() {
   };
   const modelA = A ? buildModelA() : null;
   if (modelA) { try { measureBoxSplits(modelA); } catch (e) { console.warn("box page split skipped", e); } }
-  if (modelA && (tpl.id === "classB" || tpl.id === "dcu")) {   // 2.0 + 3.0 pair (see CLASS_B_PAIR_RE)
+  if (modelA && (isClassBFam() || tpl.id === "dcu")) {   // 2.0 + 3.0 pair (see CLASS_B_PAIR_RE)
     modelA.forEach(S => {
       if (S.pair) S.pairChain = !lastPairSplit;
       if (/REMOVAL INFORMATION/.test(S.title)) { if (lastPairSplit) S.flow = false; else S.pairTail = true; }
