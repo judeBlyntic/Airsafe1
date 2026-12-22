@@ -1203,3 +1203,6 @@ body.plain-tpl .review-doc[data-fmt="A"] .ca-fig { padding: 6px 0; }
 .page-head.plain-head { display: flex; justify-content: space-between; }
 body.plain-tpl .review-doc[data-fmt="A"] .page-foot.plain-foot { justify-content: center; border-top: 0; text-align: center; }
 body.plain-tpl .review-doc[data-fmt="A"] .ca-nr + .ca-p { margin-top: 10px; }
+body.plain-tpl .review-doc[data-fmt="A"] .ca-toc { display: flex !important; align-items: baseline; padding: 3px 0; background: none; }
+body.plain-tpl .review-doc[data-fmt="A"] .ca-toc i { flex: 1; border-bottom: 1.5px dotted #000; margin: 0 6px; transform: translateY(-3px); }
+body.plain-tpl .review-doc[data-fmt="A"] .ca-toc b { font-weight: 400; min-width: 20px; text-align: right; }

@@ -1975,7 +1975,7 @@ function buildReviewContent() {
     // Class A appendix: "APPENDIX A" on one line, the title (not bold) underneath.
     const appParts = isBoxTpl() && /^APPENDIX/.test(sec.title) ? sec.title.split(/\s+[–—-]\s+/) : [];
     html += appParts.length > 1
-      ? `<div class="ca-app" data-newpage="1" data-kwn="1"><b>${esc(appParts[0])}</b><b>${esc(appParts.slice(1).join(" – "))}</b></div>`
+      ? `<div class="ca-app" data-sid="${esc(sec.id)}" data-newpage="1" data-kwn="1"><b>${esc(appParts[0])}</b><b>${esc(appParts.slice(1).join(" – "))}</b></div>`
       : `<h2 data-secid="${esc(sec.id)}">${esc(sec.title)}</h2>`;
     if (si === 0 && tpl.cover.reportFields) {
       tpl.cover.reportFields.forEach(k => {
@@ -2133,6 +2133,14 @@ function buildModelABase() {
       more.forEach(x => open("n").push({ k: "date", l: x.label, lv: x.value, r: "", rv: "" }));   // Class B: ARCP reviewed, lined up with Date of Issue
     }
     const blocks = outputBlocks(sec);
+    if (tpl.plain && sec.id === "sc") {      // contents: built from the sections that are showing
+      const rows = open("n");
+      getRenumberedSections().forEach(x => {
+        if (x.unnumbered || x.id === "sc") return;
+        const t = x.isApp ? x.title.replace(/\s+[–—-]\s+/, " – ") : (x.plainTitle ? parseInt(x.title, 10) + ". " + x.plainTitle : "");
+        if (t) rows.push({ k: "toc", text: t, sid: x.id });
+      });
+    }
     if (tpl.plain && sec.id === "s0") open("n").push({ k: "n", num: "", label: "Site Location", value: f.siteAddress || "" });
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i], nx = blocks[i + 1];
@@ -2285,6 +2293,7 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
       return `<div class="ca-row ca-p${cls}${at}><p${r.bullet ? ` class="r-bullet"` : ""}>${inner}</p></div>`;
     }
     case "fig": return `<div class="ca-row ca-fig${at}><img src="${esc(r.src)}" alt="Figure"></div>`;
+    case "toc": return `<div class="ca-row ca-toc${at}><span>${esc(r.text)}</span><i></i><b class="toc-pg" data-tocsid="${esc(r.sid)}">&nbsp;</b></div>`;
     case "cap": return `<div class="ca-row ca-cap${at}><b>${esc(r.text)}</b></div>`;
     case "gh": case "gr": {
       const atg = at.replace('style="', `style="grid-template-columns:${r.w.map(x => x + "fr").join(" ")};`);
@@ -2391,6 +2400,7 @@ function paginateA(queue, wrap, f) {
    do that by itself (a table row that carries on to the next page has no bottom or top line),
    so the Review's pager is run off-screen and each box is told which rows land on which page
    (box.splits = rows per page). The Word export then cuts the box there into closed boxes. */
+let tocPages = {};   // section id -> page number (cover = page 1), worked out from the Review layout
 function measureBoxSplits(modelA) {
   const host = document.createElement("div");
   host.className = "review-doc";
@@ -2415,6 +2425,8 @@ function measureBoxSplits(modelA) {
     const tops = new Set();
     pages.forEach(p => { const k = p.content.firstElementChild; if (k && k.dataset && k.dataset.sid) tops.add(k.dataset.sid); });
     modelA.forEach(S => { S.startsPage = tops.has(S.id); });
+    tocPages = { _n: pages.length };
+    pages.forEach((p, i) => p.content.querySelectorAll("[data-sid]").forEach(e => { if (!(e.dataset.sid in tocPages)) tocPages[e.dataset.sid] = i + 2; }));
   } finally { host.remove(); }
 }
 
@@ -2502,6 +2514,10 @@ function renderReview() {
     const coverA = doc.querySelector(".cover-page .page-foot span");
     if (coverA) coverA.textContent = `Page 1 of ${totalA}`;
     pagesA.forEach((p, i) => { p.foot.textContent = `Page ${i + 2} of ${totalA}`; });
+    doc.querySelectorAll(".toc-pg").forEach(e => {
+      const hit = pagesA.findIndex(p => p.content.querySelector(`[data-sid="${e.dataset.tocsid}"]`));
+      e.textContent = hit >= 0 ? String(hit + 2) : "";
+    });
     frameSitePlans(doc);
     fitReviewScale();
     return;
@@ -3120,6 +3136,10 @@ async function buildDocx() {
       const wpx = Math.round((CA_W - 400) / 15), hpx = Math.round(wpx * r.h / r.w);
       cells = [{ paras: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: false, spacing: { before: 60, after: 60, line: 240, lineRule: "auto" }, children: figBytes[r.src] ? [new ImageRun({ type: "png", data: figBytes[r.src], transformation: { width: wpx, height: hpx }, altText: { title: "Figure", description: "Emergency procedures chart", name: "fig" } })] : [] })], width: CA_W, span: W.length }];
     }
+    else if (r.k === "toc") cells = [{ paras: [new Paragraph({
+      keepNext: !!keep, tabStops: [{ type: TabStopType.RIGHT, position: CA_W - 20, leader: docx.LeaderType.DOT }],
+      spacing: { before: 0, after: 60, line: 240, lineRule: "auto" },
+      children: [caRun(r.text), caRun("\t"), new docx.SimpleField("PAGEREF sec_" + r.sid + " \\h", String(tocPageFor(r.sid)))] })], width: CA_W, span: W.length }];
     else if (r.k === "cap") cells = [{ paras: [caPara([caRun(r.text, true)], keep)], width: CA_W, span: W.length }];
     else if (r.k === "bar" && grid === "g") cells = [
       { paras: PL ? [caPara([caRun(r.title, true, 26, "1B1B6F")], keep, 60)] : one(r.title, true), width: CA_W, span: W.length, fill: PL ? undefined : CA.pale }];
@@ -3191,8 +3211,8 @@ async function buildDocx() {
       rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === last ? (PL && !gridK(r) ? caNone : caBox) : tops[i + 1], keepAll && (i < last || keepLast), i === 0, i === last, pad))
     });
   };
-  const caPlainHead = (title) => new Paragraph({ keepNext: true, spacing: { before: 0, after: 100, line: 240, lineRule: "auto" }, children: [caRun(title, true, 36, "1B1B6F")] });
-  const caHeadBar = (title) => PL ? caPlainHead(title) : new Table({
+  const caPlainHead = (title, id) => new Paragraph({ keepNext: true, spacing: { before: 0, after: 100, line: 240, lineRule: "auto" }, children: [new docx.Bookmark({ id: "sec_" + id, children: [caRun(title, true, 36, "1B1B6F")] })] });
+  const caHeadBar = (title, id) => PL ? caPlainHead(title, id) : new Table({
     ...caTableOpts([CA_W]),
     rows: [new TableRow({ cantSplit: true, children: [new TableCell({
       width: { size: CA_W, type: WidthType.DXA },
@@ -3207,7 +3227,7 @@ async function buildDocx() {
        previous section and are kept together, so Word moves them to a new page only when the
        whole section does not fit. Boxes sit 6.5pt apart. */
     const out = first ? [] : [PL ? (S.ownPage ? pageCarrier() : caSpacer(280, true)) : S.flow && !(S.startsPage && (isRecordTpl() || isClassBFam())) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
-    if (!(PL && !S.title)) out.push(caHeadBar(S.title), caSpacer(PL ? 60 : 130, true));
+    if (!(PL && !S.title)) out.push(caHeadBar(S.title, S.id), caSpacer(PL ? 60 : 130, true));
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
       if (it.type === "box") {
@@ -3229,11 +3249,22 @@ async function buildDocx() {
     });
     return out;
   };
-  const caAppTitle = (title) => {
+  const caAppTitle = (title, id) => {
     const [head, ...rest] = title.split(/\s+[–—-]\s+/);
     return [pageCarrier(), ...[head, rest.join(" – ")].map((t, i) => new Paragraph({
-      keepNext: true, spacing: { before: 0, after: i ? 240 : 0, line: 276 }, children: [caRun(t, true, 40)]
+      keepNext: true, spacing: { before: 0, after: i ? 240 : 0, line: 276 }, children: [PL && id && !i ? new docx.Bookmark({ id: "sec_" + id, children: [caRun(t, true, 40)] }) : caRun(t, true, 40)]
     }))];
+  };
+  /* Page number shown in the contents until Word updates the field: from the Review layout; appendices follow the body pages. */
+  const tocPageFor = (sid) => {
+    if (tocPages[sid]) return tocPages[sid];
+    let pg = (tocPages._n || 0) + 2;
+    for (const x of getRenumberedSections().filter(y => y.isApp)) {
+      if (x.id === sid) return pg;
+      const ph = (report.photos[x.id] || []).length, at = (report.attachments[x.id] || []).reduce((n, a) => n + (a.kind === "image" ? 1 : ((a.pages || []).length)), 0);
+      pg += 1 + (x.id === sitePlanId() ? ph : Math.ceil(ph / 3)) + at;
+    }
+    return pg;
   };
   /* Class A appendix picture: the image (1.5pt black line) on the left, its note on the right,
      three to a page. Max 290 x 230 px, the same limits as the Review. */
@@ -3475,7 +3506,7 @@ async function buildDocx() {
       }
     }
 
-    if (A && sec.isApp) { outer.push(...caAppTitle(sec.title), ...body); continue; }   // plain 20pt bold title, no box
+    if (A && sec.isApp) { outer.push(...caAppTitle(sec.title, sec.id), ...body); continue; }   // plain 20pt bold title, no box
     if (framed) {
       flushFrame();
       const light = (isBoxTpl() && !sec.isApp && BOXED_SECTION_RE.test(sec.title)) || (tpl.id === "classA" && sec.isApp);
