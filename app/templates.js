@@ -842,6 +842,7 @@ See Appendix A for attached Photographs prior and following the removal of ACMs.
   t421.verified = ["N/A", "N/A", "Yes", "Yes", "Yes", "Yes"];
   t421.comments = ["Not required for <10m²", "Not required for <10m²", "Confirmed via client instruction", "", "", ""];
   const i43 = s4.blocks.findIndex(b => b.type === "sub" && /4\.3/.test(b.text));
+  s4.blocks[i43].toggle = "acmsRemaining";   // switch the whole 4.3 box off, as in Class B
   s4.blocks.splice(i43 + 1, 1, { type: "choice", key: "acmsRemaining", choiceKey: "acmsChoice", noDate: true, rows: 10,
     yesLabel: "No in-situ ACMs observed", noLabel: "In-situ ACM next to the work area",
     yes: "No additional in-situ asbestos-containing materials were identified as part of this limited-scope clearance inspection. This clearance inspection was restricted to the specific removal areas defined in Section 3.6. A full building asbestos survey was not undertaken as part of this scope of works.",
@@ -853,7 +854,6 @@ See Appendix A for attached Photographs prior and following the removal of ACMs.
 It is the recommendation of Ahmad Shendi of AirSafe that the suspected/presumed ACMs mentioned above are noted in a site Asbestos Register and (if applicable) integrated into an associated Asbestos Management Plan (AMP) or monitored and maintained in good condition. Any future works likely to disturb these materials must be undertaken by a competent person. If the material is non-friable (Class B) and exceeds 10m², or if the material is friable (Class A) in any quantity, a licensed asbestos removal contractor will be required.
 
 Please see (Appendix A) for photos of the in-situ material.` });
-  s4.blocks[i43].toggle = undefined;
 
   /* 5.0 monitoring: the "not requested" wording for <10m² */
   const s5 = sec("s5");
