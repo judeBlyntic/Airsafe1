@@ -3869,3 +3869,17 @@ document.getElementById("importInput").addEventListener("change", async e => {
     alert("Could not import: " + err.message);
   }
 });
+
+
+/* ---- Export a report file (.json) = full backup of one report, restorable with "Import report file" ---- */
+document.getElementById("btnExportFile").addEventListener("click", async () => {
+  if (!report) return;
+  try { await saveNow(); } catch (e) {}
+  const name = ((report.fields.reportNo || "report") + " " + (report.fields.siteAddress || "")).replace(/[^A-Za-z0-9._ -]+/g, " ").replace(/\s+/g, " ").trim();
+  const blob = new Blob([JSON.stringify(report)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name + " backup.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+});
