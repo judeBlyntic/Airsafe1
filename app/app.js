@@ -782,6 +782,13 @@ function renderEdit() {
 
   tpl.sections.forEach(sec => {
     const { card, body } = sectionCard(sec.title, sec.id);
+    if (sec.collapsed) {   // standard wording: closed by default, tap the heading to read or edit
+      card.classList.add("collapsed");
+      const tag = document.createElement("span");
+      tag.className = "fixed-tag";
+      tag.textContent = "standard text";
+      card.querySelector(".section-head h2").appendChild(tag);
+    }
     let group = null;
     (sec.blocks || []).forEach(b => {
       if (b.type === "sub") {
@@ -1011,7 +1018,7 @@ function renumberText(text, oldSecIndex, newSecIndex) {
 
 function getRenumberedSections() {
   if (!tpl) return [];
-  const visible = tpl.sections.filter(sec => !(report.hiddenSections || []).includes(sec.id));
+  const visible = tpl.sections.filter(sec => !sec.editorOnly && !(report.hiddenSections || []).includes(sec.id));
   
   let sectionCounter = 0;
   let appendixCounter = 0;
@@ -2154,9 +2161,46 @@ function rTable(block) {
   return h + `</table></div>`;
 }
 
+
+/* ACM plan: the "Quick details" boxes fill the [brackets] / xxxxx placeholders in the standard wording.
+   Done only when the report is built (Review, PDF, Word); the saved text is not changed. Empty box = placeholder stays. */
+function acmFields(fields) {
+  if (!tpl || tpl.id !== "acm") return fields;
+  const v = k => String(fields[k] || "").trim();
+  const client = v("qdClient"), company = v("qdCompany") || client, site = v("siteAddress");
+  const building = v("qdBuilding"), side = v("qdSide"), street = v("qdStreet"), prevNo = v("qdPrevNo");
+  const prevDate = fields.qdPrevDate ? fmtDate(fields.qdPrevDate) : "";
+  const rules = [];
+  const add = (re, val, make) => { if (val) rules.push([re, make ? make(val) : () => val]); };
+  const A = "['\u2019]";
+  add(new RegExp("\\[Client" + A + "s Name sites\\]", "gi"), client, c => () => c + "\u2019s sites");
+  add(new RegExp("\\[Client" + A + "s Staff\\]", "gi"), client, c => () => c + "\u2019s staff");
+  add(new RegExp("\\[Client" + A + "s Name\\]", "gi"), client, c => () => c + "\u2019s");
+  add(new RegExp("\\[Client" + A + "s name\\]", "gi"), client, c => () => c + "\u2019s");
+  add(/\[Client Name\]|\[the Client\]|\[Client\]/gi, client);
+  add(/\[Company Name\]/gi, company);
+  add(/\[Site Address\]/gi, site);
+  add(/\(name Building\)/gi, building);
+  add(/North\/East\/South\/West East/g, side);
+  add(/(side of )xxxxx/gi, street, s => (m, p) => p + s);
+  add(/(Report No\.? )(?:xxxxx|XXXXXXXXXXXXX)/gi, prevNo, s => (m, p) => p + s);
+  add(/\[XXXX\]/g, prevNo);
+  add(/(dated )xxxxx/gi, prevDate, s => (m, p) => p + s);
+  add(/\[Enter Date\]|\[XX\/XX\/XXXX\]|\(day\/month\/year\)/g, prevDate);
+  if (!rules.length) return fields;
+  const out = Object.assign({}, fields);
+  Object.keys(out).forEach(k => {
+    if (k.startsWith("qd") || typeof out[k] !== "string") return;
+    let s = out[k];
+    rules.forEach(([re, fn]) => { s = s.replace(re, fn); });
+    out[k] = s;
+  });
+  return out;
+}
+
 /* Generic report body driven entirely by the template definition. */
 function buildReviewContent() {
-  const f = report.fields;
+  const f = acmFields(report.fields);
   let html = "";
   const sections = getRenumberedSections();
   let fitPageOpen = false;
@@ -2304,7 +2348,7 @@ function buildModelA() {
   return model;
 }
 function buildModelABase() {
-  const f = report.fields;
+  const f = acmFields(report.fields);
   document.body.classList.toggle("plain-tpl", !!tpl.plain);
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
@@ -3477,7 +3521,7 @@ async function buildDocx() {
           ImageRun, AlignmentType, BorderStyle, WidthType, ShadingType, HeadingLevel,
           Header, Footer, PageNumber, PageBreak, TabStopType } = docx;
 
-  const f = report.fields;
+  const f = acmFields(report.fields);
   const NAVY = "1B1B6F";
   /* A4 is 11906 twips wide. Side margins were 1300 (2.29cm); now 0.5cm less
      each side. Everything full-width derives from CONTENT_W. */

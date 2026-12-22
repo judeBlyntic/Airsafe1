@@ -986,6 +986,15 @@ const TPL_ACM = (() => {
     titleHalfPts: 56, titlePx: 36, coverImg: "cover-acm.jpg", plain: true,
     cover: { fields: cover, reportFields: [] },
     sections: [
+      { id: "qd", title: "QUICK DETAILS (fills the [brackets] and xxxxx in the plan)", editorOnly: true, unnumbered: true, blocks: [
+        { type: "field", key: "qdClient", label: "Client name" },
+        { type: "field", key: "qdCompany", label: "Company name (only if different from the client)" },
+        { type: "field", key: "qdBuilding", label: "Building name" },
+        { type: "field", key: "qdSide", label: "Side of the site the building is on (North / East / South / West)" },
+        { type: "field", key: "qdStreet", label: "Street or road it faces" },
+        { type: "field", key: "qdPrevNo", label: "Previous AirSafe report number (the survey)" },
+        { type: "field", key: "qdPrevDate", label: "Previous AirSafe report date", fieldType: "date" }
+      ] },
       { id: "s0", title: "ABOUT THIS PLAN", plainTitle: "Asbestos Containing Building Materials Management Plan", unnumbered: true, blocks: [
         T("disclaimer", "AirSafe Ltd has prepared the following report in accordance to the scope provided by the client for the sole purpose use by the client. AirSafe Ltd believes the information contained herein to be accurate. The report was prepared with all reasonable skill, attentiveness and rigour, while considering the allocated time and resources designated to the project by arrangement with the Client.\n\nThis report is for the exclusive use of XXXXXXX\n\nNo guarantees or warranties are expressed or should be inferred by any third parties. All of AirSafe’s document(s) and/or information, including this report, cannot to be reproduced or reviewed except in full. All documents and reports are prepared for the client’s objectives and scope of works, and thus should not be relied upon by any third party as a basis for future decision-making without the written consent from AirSafe.\n\nAirSafe refutes any liability for any contained information within this compiled report for any future undertaking outside the agreed scope of work with the Client. AirSafe takes no responsibility for any lack of information from the client which may impact on the scope of this report.", 10),
         { type: "field", key: "preparedBy", label: "Prepared by", def: "Ahmad Shendi" },
@@ -996,10 +1005,10 @@ const TPL_ACM = (() => {
       ] },
       { id: "sc", title: "CONTENTS", plainTitle: "Table of Contents", unnumbered: true, ownPage: true, blocks: [] },
       { id: "s1", title: "1.0 EXECUTIVE SUMMARY", ownPage: true, plainTitle: "Executive Summary", blocks: [ T("exec", X.exec, 8) ] },
-      { id: "s2", title: "2.0 SCOPE", plainTitle: "Scope", blocks: [ T("scope", X.scope, 10) ] },
-      { id: "s3", title: "3.0 LIMITATIONS", plainTitle: "Limitations", blocks: [ T("limits", X.limits, 10) ] },
-      { id: "s4", title: "4.0 STATUTORY REQUIREMENTS", plainTitle: "Statutory Requirements", blocks: [ T("statutory", X.statutory, 8) ] },
-      { id: "s5", title: "5.0 BACKGROUND ON ASBESTOS", plainTitle: "Background on Asbestos", blocks: [ T("background", X.background, 10) ] },
+      { id: "s2", collapsed: true, title: "2.0 SCOPE", plainTitle: "Scope", blocks: [ T("scope", X.scope, 10) ] },
+      { id: "s3", collapsed: true, title: "3.0 LIMITATIONS", plainTitle: "Limitations", blocks: [ T("limits", X.limits, 10) ] },
+      { id: "s4", collapsed: true, title: "4.0 STATUTORY REQUIREMENTS", plainTitle: "Statutory Requirements", blocks: [ T("statutory", X.statutory, 8) ] },
+      { id: "s5", collapsed: true, title: "5.0 BACKGROUND ON ASBESTOS", plainTitle: "Background on Asbestos", blocks: [ T("background", X.background, 10) ] },
       { id: "s6", title: "6.0 THE WORKPLACE", plainTitle: "The Workplace", blocks: [
         T("workplaceIntro", X.workplaceIntro, 3),
         T("workplaceCovers", X.workplaceCovers, 2),
@@ -1020,8 +1029,8 @@ const TPL_ACM = (() => {
           cols: [{ h: "", w: 22 }, { h: "Risk Assessments", w: 20 }, { h: "Asbestos Materials Register", w: 23 }, { h: "Asbestos Management Plan", w: 35 }],
           rows: [["Last updated", "", "", ""], ["Review required before", "", "", "Upon review of the Asbestos Materials Register"]] }
       ] },
-      { id: "s8", title: "8.0 HOW TO USE THIS DOCUMENT", plainTitle: "How to Use this Document", blocks: [ T("howto", X.howto, 8) ] },
-      { id: "s9", title: "9.0 ASBESTOS-CONTAINING MATERIAL (ACM) REGISTER", plainTitle: "Asbestos-Containing Material (ACM) Register", blocks: [ T("acmReg", X.acmReg, 10) ] },
+      { id: "s8", collapsed: true, title: "8.0 HOW TO USE THIS DOCUMENT", plainTitle: "How to Use this Document", blocks: [ T("howto", X.howto, 8) ] },
+      { id: "s9", collapsed: true, title: "9.0 ASBESTOS-CONTAINING MATERIAL (ACM) REGISTER", plainTitle: "Asbestos-Containing Material (ACM) Register", blocks: [ T("acmReg", X.acmReg, 10) ] },
       { id: "s10", title: "10.0 AREAS OF NO OR LIMITED ACCESS", plainTitle: "Areas of No or Limited Access", blocks: [
         T("limitedIntro", X.limitedIntro, 3),
         { type: "grid", key: "g2", title: "Areas of No or Limited Access",
@@ -1032,7 +1041,7 @@ const TPL_ACM = (() => {
         { type: "sub", text: "10.1 Other Potential General Occurrences" },
         T("r101", X.r101, 6)
       ] },
-      { id: "s11", title: "11.0 ASBESTOS RISK ASSESSMENT CRITERIA", plainTitle: "Asbestos Risk Assessment Criteria", blocks: [
+      { id: "s11", collapsed: true, title: "11.0 ASBESTOS RISK ASSESSMENT CRITERIA", plainTitle: "Asbestos Risk Assessment Criteria", blocks: [
         T("risk", X.risk, 12),
         { type: "sub", text: "11.1 Asbestos Management Control Options" },
         T("control", X.control, 10),
@@ -1048,13 +1057,13 @@ const TPL_ACM = (() => {
           rows: [["Building Interior", "", "", "", "", ""], ["", "", "", "", "", ""]] },
         T("reviewAfter", X.reviewAfter, 2)
       ] },
-      { id: "s13", title: "13.0 PRINCIPLES OF ASBESTOS MANAGEMENT", plainTitle: "Principles of Asbestos Management", blocks: [ T("principles", X.principles, 8) ] },
-      { id: "sfig", title: "WHERE ASBESTOS CAN BE FOUND IN A NEW ZEALAND INDUSTRIAL BUILDING", plainTitle: "Where asbestos can be found in a New Zealand industrial building", unnumbered: true, ownPage: true, blocks: [
+      { id: "s13", collapsed: true, title: "13.0 PRINCIPLES OF ASBESTOS MANAGEMENT", plainTitle: "Principles of Asbestos Management", blocks: [ T("principles", X.principles, 8) ] },
+      { id: "sfig", collapsed: true, title: "WHERE ASBESTOS CAN BE FOUND IN A NEW ZEALAND INDUSTRIAL BUILDING", plainTitle: "Where asbestos can be found in a New Zealand industrial building", unnumbered: true, ownPage: true, blocks: [
         T("figIntro", "www.worksafe.govt.nz/topic-and-industry/asbestos", 1),
         { type: "figure", title: "", src: "asbestos-locations.png", w: 1085, h: 736 },
         T("figNote", "ACM stands for asbestos-containing material. Buildings constructed before 2000 are likely to contain asbestos materials. The diagram shows areas where materials containing asbestos were commonly used during construction. These materials are not dangerous if they are in a good condition and remain undisturbed.", 4)
       ] },
-      { id: "s14", title: "14.0 RESPONSIBILITIES", plainTitle: "Responsibilities", blocks: [
+      { id: "s14", collapsed: true, title: "14.0 RESPONSIBILITIES", plainTitle: "Responsibilities", blocks: [
         T("resp", X.resp, 3),
         { type: "sub", text: "14.1 Controller of Premises" },
         T("r141", X.r141, 16),
@@ -1065,7 +1074,7 @@ const TPL_ACM = (() => {
         { type: "sub", text: "14.4 Asbestos Removalists" },
         T("r144", X.r144, 6)
       ] },
-      { id: "s15", title: "15.0 AWARENESS AND TRAINING", plainTitle: "Awareness and Training", blocks: [ T("training", X.training, 10) ] },
+      { id: "s15", collapsed: true, title: "15.0 AWARENESS AND TRAINING", plainTitle: "Awareness and Training", blocks: [ T("training", X.training, 10) ] },
       { id: "s16", title: "16.0 EMERGENCY PROCEDURES", plainTitle: "Emergency Procedures", ownPage: true, blocks: [
         T("emerg", X.emerg, 3),
         { type: "figure", title: "Figure 1 Emergency Procedures Chart", src: "emergency-chart.png", w: 1500, h: 1608 },
@@ -1073,8 +1082,8 @@ const TPL_ACM = (() => {
         ...contact("c1", "Contact 1"),
         ...contact("c2", "Contact 2")
       ] },
-      { id: "s17", title: "17.0 PROCEDURES FOR RECORDING DETAILS OF INCIDENTS OR EMERGENCIES INVOLVING ASBESTOS OR ACM", plainTitle: "Procedures for Recording Details of Incidents or Emergencies Involving Asbestos or ACM", blocks: [ T("record", X.record, 8) ] },
-      { id: "s18", title: "18.0 RECORD KEEPING, DOCUMENTATION AND MONITORING", plainTitle: "Record Keeping, Documentation and Monitoring", blocks: [
+      { id: "s17", collapsed: true, title: "17.0 PROCEDURES FOR RECORDING DETAILS OF INCIDENTS OR EMERGENCIES INVOLVING ASBESTOS OR ACM", plainTitle: "Procedures for Recording Details of Incidents or Emergencies Involving Asbestos or ACM", blocks: [ T("record", X.record, 8) ] },
+      { id: "s18", collapsed: true, title: "18.0 RECORD KEEPING, DOCUMENTATION AND MONITORING", plainTitle: "Record Keeping, Documentation and Monitoring", blocks: [
         { type: "sub", text: "18.1 Documentation" },
         T("d181", X.d181, 8),
         { type: "sub", text: "18.2 Record Keeping" },
