@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=77">
+<link rel="stylesheet" href="style.css?v=78">
 <script src="https://cdn.jsdelivr.net/npm/docx@9/dist/index.iife.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -43,7 +43,7 @@
     <div class="home-actions"><button class="btn" id="btnUndoDelete" hidden>↶ Undo delete</button><button class="btn primary" id="btnNewReport">+ New Report</button></div>
   </div>
   <button class="btn" id="btnTrash" hidden>↶ Recently deleted</button>
-  <button class="btn" id="btnImport">⬆ Import report file</button><input type="file" id="importInput" accept=".json,application/json" hidden>
+  <button class="btn" id="btnImport">⬆ Import report file</button><input type="file" id="importInput" accept=".json,.txt,application/json,text/plain" hidden>
   <div id="trashPanel" class="trash-panel" hidden></div>
   <div id="historyGrid" class="history-grid"></div>
 </main>
@@ -97,6 +97,7 @@
       <button class="btn secondary" id="btnDownloadAttach" hidden>📎 Download attached files only</button>
       <button class="btn secondary" id="btnMailto">✉️ Open email app</button>
       <button class="btn secondary" id="btnExportFile">💾 Save backup file (to restore later)</button>
+      <button class="btn secondary" id="btnEmailFile">📲 Email report file to myself (open on my other device)</button>
     </div>
     <p class="hint" id="shareHint">On a phone, “Share / Email with attachment” opens your email app with the Word file attached. On a PC, download the file first, then attach it in the email that opens.</p>
     <div id="sendStatus" class="send-status" hidden></div>
@@ -112,6 +113,6 @@
 
 <script src="templates.js?v=54"></script>
 <script src="clients.js?v=1"></script>
-<script src="app.js?v=133"></script>
+<script src="app.js?v=134"></script>
 </body>
 </html>

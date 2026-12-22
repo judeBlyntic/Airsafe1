@@ -1304,3 +1304,7 @@ body.plain-tpl .review-doc[data-fmt="A"] .ca-toc b { font-weight: 400; min-width
 .a4.sw-page th { background: #4472c4 !important; color: #fff !important; border-color: #7f7f7f !important; }
 .a4.sw-page .sw-ack { background: #f2f2f2; }
 .sw-h2 { font-size: 15px; font-weight: 700; color: #1b1b6f; margin: 18px 0 6px; }
+
+.tile-mail { position:absolute; right:10px; bottom:10px; font-size:12px; padding:4px 9px; border:1px solid #1b4f8a; color:#1b4f8a; border-radius:8px; background:#fff; }
+.tile-mail:hover { background:#eaf1fa; }
+.report-tile { padding-bottom: 38px; }

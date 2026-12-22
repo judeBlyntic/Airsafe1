@@ -316,6 +316,15 @@ async function renderHome() {
       showUndoBar(r.id, t.tileName + (addr ? " for " + addr : ""));
     });
     tile.appendChild(del);
+    const mail = document.createElement("span");
+    mail.className = "tile-mail";
+    mail.title = "Email report file to myself";
+    mail.textContent = "📲 Email file";
+    mail.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      await emailReportFile(r, msg => alert(msg));
+    });
+    tile.appendChild(mail);
     tile.addEventListener("click", () => openReport(hydrate(r)));
     grid.appendChild(tile);
   });
@@ -4436,7 +4445,20 @@ document.getElementById("btnDownloadAttach").addEventListener("click", function 
   });
 });
 
+let pendingShareFiles = null;   // Word file built but waiting for a second tap (browsers want a fresh tap to open the share sheet)
+function shareOpts(files) {
+  return { files, title: document.getElementById("emailSubject").value, text: document.getElementById("emailBody").value };
+}
 document.getElementById("btnShare").addEventListener("click", function () {
+  const btn = this;
+  if (pendingShareFiles) {                       // second tap: share straight away
+    const files = pendingShareFiles; pendingShareFiles = null;
+    btn.textContent = "📤 Share / Email with attachment";
+    navigator.share(shareOpts(files)).then(
+      () => sendStatus("Share sheet opened — choose your email app."),
+      err => { if (err.name !== "AbortError") sendStatus("Could not open the share sheet: " + err.message, true); });
+    return;
+  }
   withBusy(this, async () => {
     const blob = await buildDocx();
     const file = new File([blob], docxFileName(), {
@@ -4444,11 +4466,17 @@ document.getElementById("btnShare").addEventListener("click", function () {
     });
     const files = [file, ...attachedFiles()];
     if (navigator.canShare && navigator.canShare({ files })) {
-      await navigator.share({
-        files,
-        title: document.getElementById("emailSubject").value,
-        text: document.getElementById("emailBody").value
-      }).catch(err => { if (err.name !== "AbortError") throw err; });
+      let needTap = false;
+      await navigator.share(shareOpts(files)).catch(err => {
+        if (err.name === "NotAllowedError") needTap = true;      // too slow after the tap: ask for one more tap
+        else if (err.name !== "AbortError") throw err;
+      });
+      if (needTap) {
+        pendingShareFiles = files;
+        sendStatus("Word file is ready. Tap the Share button once more to open your email app.");
+        setTimeout(() => { if (pendingShareFiles) btn.textContent = "📤 Tap again to share"; }, 80);
+        return;
+      }
       sendStatus(`Share sheet opened — choose your email app to send with the report${files.length > 1 ? " and " + (files.length - 1) + " attached file(s)" : ""}.`);
     } else {
       await downloadAll(files);
@@ -4572,4 +4600,38 @@ document.getElementById("btnExportFile").addEventListener("click", async () => {
   a.download = name + " backup.json";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+});
+
+
+/* ---- Email a report file (.json) to myself, to open on my other device with "Import report file" ---- */
+async function emailReportFile(r, say) {
+  const name = (((r.fields && r.fields.reportNo) || "report") + " " + ((r.fields && r.fields.siteAddress) || "")).replace(/[^A-Za-z0-9._ -]+/g, " ").replace(/\s+/g, " ").trim() + " backup.json";
+  const json = JSON.stringify(r);
+  const mb = json.length / 1048576;
+  const sizeTxt = mb < 0.1 ? "under 0.1 MB" : mb.toFixed(1) + " MB";
+  if (mb > 20 && !confirm("This report file is " + sizeTxt + ". Gmail and most email only allow about 25 MB, so it may not send. Try anyway?")) return;
+  // text/plain so browsers allow sharing it; the file name still ends in .json
+  const file = new File([json], name, { type: "text/plain" });
+  const subject = "AirSafe report file: " + name.replace(/ backup\.json$/, "");
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: subject, text: "Open this on your other device, then press Import report file in the AirSafe app." });
+      say("Share sheet opened (" + sizeTxt + "). Choose your email app and send it to yourself.");
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+      // NotAllowedError etc: fall through to download
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  say("Report file downloaded (" + sizeTxt + "). Attach it to an email to yourself, then use Import report file on your other device.");
+  window.location.href = "mailto:?subject=" + encodeURIComponent(subject);
+}
+document.getElementById("btnEmailFile").addEventListener("click", async function () {
+  if (!report) return;
+  try { await saveNow(); } catch (e) {}
+  await emailReportFile(report, msg => sendStatus(msg));
 });
