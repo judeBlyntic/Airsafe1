@@ -2298,6 +2298,7 @@ function coverPageHtml(f) {
 function renderReview() {
   const doc = document.getElementById("reviewDoc");
   const f = report.fields;
+  if (tpl.layout === "enclosure") { renderEnclosureReview(doc, f); return; }
 
   doc.style.setProperty("--accent", tpl.accent);
   doc.dataset.tpl = tpl.id;
@@ -2507,12 +2508,175 @@ window.addEventListener("resize", () => {
   if (document.getElementById("reviewView").classList.contains("active") && report) fitReviewScale();
 });
 
+
+/* ================= Enclosure Test Certificate (own layout, same look as the original Word form) ================= */
+
+function encData() {
+  const f = report.fields;
+  const rows = (report.tables && report.tables.t20) || [];
+  const items = tpl.sections[1].blocks[0].items;
+  const sign = String(f.assessorSign || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  return {
+    f,
+    top: [["Project Number", f.projectNumber], ["Site Address", f.siteAddress], ["Client", f.client], ["Client Contact", f.clientContact],
+          ["Removal Contractor", f.removalContractor], ["Supervisor", f.supervisor], ["Work Area", f.workArea], ["Time of Smoke Test", f.smokeTime]],
+    list: items.map((t, i) => ({ text: t, v: ((rows[i] && rows[i].verified) || "").trim() })),
+    comments: f.comments || "",
+    passed: String(f.smokeResult || "PASSED").toUpperCase() !== "FAILED",
+    result: String(f.smokeResult || "PASSED").toUpperCase(),
+    assessor: sign[0] || "", licence: sign.slice(1).join(" "), date: f.signDate ? fmtDate(f.signDate) : "",
+    ref: f.reportNo || "", published: f.dateOfIssue ? fmtDate(f.dateOfIssue) : ""
+  };
+}
+
+function renderEnclosureReview(doc, f) {
+  const d = encData();
+  doc.dataset.tpl = tpl.id;
+  doc.dataset.fmt = "";
+  const foot = n => `<div class="enc-foot"><div><span>Reference:</span>${esc(d.ref)}</div><div><span>Title:</span>Enclosure Integrity Certificate</div><div><span>Owner:</span>AirSafe</div><div><span>Published date:</span>${esc(d.published)}</div><div><span>Version:</span>1.0</div><div class="enc-pg">Page ${n} of 2</div></div>`;
+  const rowsHtml = d.list.map(r => `<tr><td class="enc-it">${esc(r.text)}</td>
+      <td class="enc-yn${r.v === "Yes" ? " enc-y" : ""}">${r.v === "Yes" ? "✔" : ""}</td>
+      <td class="enc-yn${r.v === "No" ? " enc-n" : ""}">${r.v === "No" ? "✘" : ""}</td></tr>`).join("");
+  const cells = d.top.map(([l, v]) => `<div class="enc-l">${esc(l)}:</div><div class="enc-v">${esc(v || "")}</div>`).join("");
+  doc.innerHTML = `<div id="pagesWrap">
+    <div class="a4 enc-page">
+      <div class="enc-band"><div class="enc-title">Enclosure Test Certificate</div><img src="logo.png" alt="AirSafe"></div>
+      <div class="enc-grid">${cells}</div>
+      <div class="enc-h">Checklist</div>
+      <table class="enc-tbl"><thead><tr><th>Visual Inspection</th><th class="enc-yn">YES</th><th class="enc-yn">NO</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <div class="enc-comments"><b>Comments:</b><div>${esc(d.comments).replace(/\n/g, "<br>")}</div></div>
+      <div class="enc-result ${d.passed ? "ok" : "bad"}"><div class="enc-rl">Result of Smoke Test:</div><div class="enc-rv">${esc(d.result)}</div></div>
+      <div class="enc-spacer"></div>${foot(1)}
+    </div>
+    <div class="a4 enc-page">
+      <div class="enc-head2"><img src="logo.png" alt="AirSafe"></div>
+      <div class="enc-sign">
+        <div class="enc-l">Signature:</div><div class="enc-sv"><img src="signature-v2.png" alt="Signature"></div>
+        <div class="enc-l">Assessor:</div><div class="enc-sv">${esc(d.assessor)}</div>
+        <div class="enc-l">Assessor License Number:</div><div class="enc-sv">${esc(d.licence)}</div>
+        <div class="enc-l">Date:</div><div class="enc-sv">${esc(d.date)}</div>
+      </div>
+      <div class="enc-spacer"></div>${foot(2)}
+    </div></div>`;
+  fitReviewScale();
+}
+
+async function buildEnclosureDocx() {
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, AlignmentType, BorderStyle,
+          WidthType, ShadingType, Header, Footer, PageNumber, TabStopType, VerticalAlign, HeightRule } = docx;
+  const d = encData();
+  const FONT = "Calibri", BLUE = "88B6E0", PALE = "EAF3FB", LINE = "C9DDF2", GREEN = "E2F0D9", RED = "F8D7D7";
+  const GTXT = "2E7D32", RTXT = "B42318";
+  const MARGIN = 1000, W = 11906 - MARGIN * 2;
+  const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const noB = { top: none, bottom: none, left: none, right: none };
+  const ln = (c = LINE, s = 6) => ({ style: BorderStyle.SINGLE, size: s, color: c });
+  const allB = (c = LINE) => ({ top: ln(c), bottom: ln(c), left: ln(c), right: ln(c) });
+  const run = (text, o = {}) => new TextRun({ text, font: FONT, size: o.size || 18, bold: !!o.bold, color: o.color || "000000", characterSpacing: o.sp });
+  const para = (children, o = {}) => new Paragraph({ spacing: o.img ? { before: 0, after: 0 } : { before: o.before || 0, after: o.after || 0, line: 252 }, alignment: o.align, children: Array.isArray(children) ? children : [children], keepNext: o.keepNext });
+  const cell = (children, o = {}) => new TableCell({
+    width: { size: o.w, type: WidthType.DXA }, borders: o.borders || allB(), verticalAlign: VerticalAlign.CENTER,
+    shading: o.fill ? { type: ShadingType.CLEAR, fill: o.fill, color: "auto" } : undefined,
+    margins: { top: o.mt ?? 60, bottom: o.mb ?? 60, left: 120, right: 120 }, columnSpan: o.span,
+    children: Array.isArray(children) ? children : [children]
+  });
+  const img = async (file) => { try { return await fetch(file).then(r => r.arrayBuffer()); } catch (e) { return null; } };
+  const logo = await img("logo.png"), sigBuf = await img("signature-v2.png");
+  const logoRun = (w, h) => logo ? [new ImageRun({ type: "png", data: logo, transformation: { width: w, height: h }, altText: { title: "AirSafe", description: "AirSafe logo", name: "logo" } })] : [];
+
+  // title band + logo
+  const band = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [6700, W - 6700], borders: { ...noB, insideHorizontal: none, insideVertical: none },
+    rows: [new TableRow({ height: { value: 1300, rule: HeightRule.ATLEAST }, children: [
+      cell(para(run("Enclosure Test Certificate", { size: 40, bold: true, color: "FFFFFF" })), { w: 6700, fill: BLUE, borders: noB, mt: 100, mb: 100 }),
+      cell(para(logoRun(104, 67), { align: AlignmentType.RIGHT, img: true }), { w: W - 6700, borders: noB, mt: 0, mb: 0 })
+    ] })] });
+
+  // details grid
+  const LW = 1950, VW = (W - LW * 2) / 2;
+  const grid = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [LW, VW, LW, VW],
+    rows: [0, 2, 4, 6].map(i => new TableRow({ height: { value: 600, rule: HeightRule.ATLEAST }, children: [
+      cell(para(run(d.top[i][0] + ":", { bold: true })), { w: LW, fill: PALE }),
+      cell(para(run(d.top[i][1] || "")), { w: VW }),
+      cell(para(run(d.top[i + 1][0] + ":", { bold: true })), { w: LW, fill: PALE }),
+      cell(para(run(d.top[i + 1][1] || "")), { w: VW })
+    ] })) });
+
+  // checklist
+  const CW = [W - 1700, 850, 850];
+  const checklist = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: CW,
+    rows: [new TableRow({ tableHeader: true, children: [
+      cell(para(run("Visual Inspection", { bold: true, color: "FFFFFF" })), { w: CW[0], fill: BLUE, borders: allB(BLUE) }),
+      cell(para(run("YES", { bold: true, color: "FFFFFF", size: 16 }), { align: AlignmentType.CENTER }), { w: CW[1], fill: BLUE, borders: allB(BLUE) }),
+      cell(para(run("NO", { bold: true, color: "FFFFFF", size: 16 }), { align: AlignmentType.CENTER }), { w: CW[2], fill: BLUE, borders: allB(BLUE) })
+    ] }),
+    ...d.list.map((r, i) => new TableRow({ cantSplit: true, children: [
+      cell(para(run(r.text, { size: 17 })), { w: CW[0], fill: i % 2 ? "F5F9FD" : "FFFFFF" }),
+      cell(para(run(r.v === "Yes" ? "✔" : "", { bold: true, color: GTXT, size: 20 }), { align: AlignmentType.CENTER }), { w: CW[1], fill: r.v === "Yes" ? GREEN : undefined }),
+      cell(para(run(r.v === "No" ? "✘" : "", { bold: true, color: RTXT, size: 20 }), { align: AlignmentType.CENTER }), { w: CW[2], fill: r.v === "No" ? RED : undefined })
+    ] }))] });
+
+  // comments
+  const comLines = String(d.comments).split(/\r?\n/);
+  const comments = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [W], rows: [new TableRow({ cantSplit: true, children: [
+    cell([para(run("Comments:", { bold: true }), { after: 60 }), ...comLines.map(l => para(run(l, { size: 18 })))], { w: W, fill: "F5F9FD", mt: 80, mb: 160 })
+  ] })] });
+
+  // result
+  const tone = d.passed ? { fill: GREEN, bar: "5BA85B", txt: GTXT } : { fill: RED, bar: "D14343", txt: RTXT };
+  const barB = { top: none, bottom: none, right: none, left: { style: BorderStyle.SINGLE, size: 36, color: tone.bar } };
+  const result = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [3300, W - 3300], rows: [new TableRow({ cantSplit: true, height: { value: 760, rule: HeightRule.ATLEAST }, children: [
+    cell(para(run("Result of Smoke Test:", { bold: true, size: 22 })), { w: 3300, fill: tone.fill, borders: barB }),
+    cell(para(run(d.result, { bold: true, size: 30, color: tone.txt, sp: 60 })), { w: W - 3300, fill: tone.fill, borders: noB })
+  ] })] });
+
+  const heading = (t) => new Paragraph({ keepNext: true, spacing: { before: 280, after: 120 }, border: { bottom: ln(BLUE, 8) }, children: [run(t, { bold: true, size: 24 })] });
+  const gap = (n = 200) => new Paragraph({ spacing: { before: 0, after: 0, line: n, lineRule: "exact" }, children: [] });
+
+  // page 2: sign-off
+  const SL = 3000, SV = 5200;
+  const sigRow = (label, content, h) => new TableRow({ height: { value: h, rule: HeightRule.ATLEAST }, children: [
+    cell(para(run(label, { bold: true })), { w: SL, borders: noB }),
+    cell(content, { w: SV, borders: { top: none, left: none, right: none, bottom: ln("000000", 6) }, mt: 20, mb: 20 })
+  ] });
+  const sign = new Table({ width: { size: SL + SV, type: WidthType.DXA }, columnWidths: [SL, SV], rows: [
+    sigRow("Signature:", para(sigBuf ? [new ImageRun({ type: "png", data: sigBuf, transformation: { width: 170, height: 68 }, altText: { title: "Signature", description: "Assessor signature", name: "sig" } })] : [], { img: true }), 1500),
+    sigRow("Assessor:", para(run(d.assessor)), 560),
+    sigRow("Assessor License Number:", para(run(d.licence)), 560),
+    sigRow("Date:", para(run(d.date)), 560)
+  ] });
+
+  const footCol = [1800, 2300, 1400, 1700, 1000, W - 8200];
+  const fcell = (label, val, i) => cell([para(run(label, { size: 14, color: "6B7280" })), para(run(val, { size: 15 }))], { w: footCol[i], borders: noB, mt: 20, mb: 0 });
+  const footer = new Footer({ children: [new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: footCol,
+    borders: { top: ln(BLUE, 6), bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none },
+    rows: [new TableRow({ children: [
+      fcell("Reference:", d.ref, 0), fcell("Title:", "Enclosure Integrity Certificate", 1), fcell("Owner:", "AirSafe", 2), fcell("Published date:", d.published, 3), fcell("Version:", "1.0", 4),
+      cell([para(run("", { size: 14 })), new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES], font: FONT, size: 15, bold: true })] })], { w: footCol[5], borders: noB, mt: 20, mb: 0 })
+    ] })] })] });
+  const header2 = new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, border: { bottom: ln(BLUE, 8), }, spacing: { after: 200 }, children: logoRun(104, 67) })] });
+  const headerOne = new Header({ children: [new Paragraph({ children: [] })] });
+
+  const doc = new Document({
+    styles: { default: { document: { run: { font: FONT, size: 18 } } } },
+    sections: [{
+      properties: { titlePage: true, page: { size: { width: 11906, height: 16838 }, margin: { top: 900, right: MARGIN, bottom: 1300, left: MARGIN, footer: 500 } } },
+      headers: { default: header2, first: headerOne },
+      footers: { default: footer, first: footer },
+      children: [band, gap(240), grid, heading("Checklist"), checklist, gap(200), comments, gap(200), result,
+        new Paragraph({ pageBreakBefore: true, spacing: { before: 600, after: 0 }, children: [] }), sign,
+        new Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: "exact" }, children: [new TextRun({ text: "", size: 2 })] })]
+    }]
+  });
+  return Packer.toBlob(doc);
+}
+
 /* ================= DOCX export ================= */
 
 /* Class A uses the original Word template's font; the other reports keep Arial. */
 const docFont = () => (isBoxTpl() ? "Calibri" : "Arial");
 
 async function buildDocx() {
+  if (tpl.layout === "enclosure") return buildEnclosureDocx();
   const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
           ImageRun, AlignmentType, BorderStyle, WidthType, ShadingType, HeadingLevel,
           Header, Footer, PageNumber, PageBreak, TabStopType } = docx;
