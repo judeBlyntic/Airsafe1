@@ -1007,6 +1007,7 @@ function getRenumberedSections() {
   return visible.map(sec => {
     const isApp = sec.id.startsWith("app");
     const oldIdx = getOriginalSectionIndex(sec);
+    if (sec.unnumbered) return { ...sec, secNo: 0, isApp: false };   // front matter (About this plan, Contents): no number, not counted
     const newIdx = isApp ? ++appendixCounter : ++sectionCounter;
 
     const title = renumberTitle(sec.title, newIdx, isApp);
@@ -1884,12 +1885,14 @@ function fieldDisplay(key) {
 }
 
 function pageHead(f) {
+  if (tpl.plain) return `<div class="page-head plain-head"><b>${f.siteAddress ? esc(f.siteAddress).toUpperCase() : "SITE ADDRESS"}</b><b>${orEmpty(f.reportNo)}</b></div>`;
   return `<div class="page-head">
     <img src="header-logo.png" alt="AirSafe">
     <span class="head-report">Report: ${orEmpty(f.reportNo)}</span>
   </div>`;
 }
 function pageFoot(f, pageLabel) {
+  if (tpl.plain) return `<div class="page-foot plain-foot"><span>${esc(pageLabel)}</span></div>`;
   return `<div class="page-foot">
     <span>${esc(pageLabel)}</span>
     <span>Date of Issue: ${orEmpty(fmtDate(f.dateOfIssue))}</span>
@@ -1939,8 +1942,8 @@ const CLASS_B_PAIR_RE = /CLIENT INFORMATION/;
 let lastPairSplit = false;   // set by the last pagination: true = 3.0 was too long to sit with 2.0
 const isRecordTpl = () => tpl.family === "record";   // Failed, DCU, Enclosure and other short records
 const isClassBFam = () => tpl.id === "classB" || tpl.id === "classBU";
-const sitePlanId = () => (isClassBFam() ? "appD" : "appC");                 // site layout appendix
-const isLabCertSec = id => id === "appB" || (isClassBFam() && id === "appC");   // lab reports: blank border trimmed
+const sitePlanId = () => (tpl.id === "acm" ? "appA" : isClassBFam() ? "appD" : "appC");                 // site layout appendix
+const isLabCertSec = id => (id === "appB" && tpl.id !== "acm") || (isClassBFam() && id === "appC");   // lab reports: blank border trimmed
 const isBoxTpl = () => true;   // all four reports now share the Class A format
 const isCertTpl = () => tpl.id === "classA" || isClassBFam();
 // The summary (1.2 in Class A, 1.1 in Class B) is boxed too.
@@ -2109,10 +2112,15 @@ function buildModelA() {
 }
 function buildModelABase() {
   const f = report.fields;
+  document.body.classList.toggle("plain-tpl", !!tpl.plain);
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || isRecordTpl(), pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title) && !(tpl.id === "classBU" && /SOIL/.test(sec.title))) || (tpl.id === "classBU" && /NOTES AND LIMITATIONS/.test(sec.title)) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || isRecordTpl(), pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: (FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title) && !(tpl.id === "classBU" && /SOIL/.test(sec.title))) || (tpl.id === "classBU" && /NOTES AND LIMITATIONS/.test(sec.title))) && !sec.ownPage };
+    if (tpl.plain && !sec.isApp) {       // plain layout: "6. The Workplace", no boxes, sections run on one after another
+      S.plain = true; S.flow = false; S.ownPage = !!sec.ownPage;
+      if (sec.plainTitle) { const n = parseInt(sec.title, 10); S.title = (sec.unnumbered || !n ? "" : n + ". ") + sec.plainTitle; }
+    }
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -2125,6 +2133,7 @@ function buildModelABase() {
       more.forEach(x => open("n").push({ k: "date", l: x.label, lv: x.value, r: "", rv: "" }));   // Class B: ARCP reviewed, lined up with Date of Issue
     }
     const blocks = outputBlocks(sec);
+    if (tpl.plain && sec.id === "s0") open("n").push({ k: "n", num: "", label: "Site Location", value: f.siteAddress || "" });
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i], nx = blocks[i + 1];
       if (tail || b.type === "sigtext" || (b.type === "sub" && nx && nx.type === "sigtext")) {
@@ -2147,6 +2156,10 @@ function buildModelABase() {
           if (nx && nx.type === "text" && !caLines(f[nx.key]).length) open("n").push({ k: "p", text: "" });
         }
       }
+      else if (b.type === "field" && tpl.plain && b.key === "preparedBy") {   // details table under the disclaimer
+        const g = open("n");
+        g.push({ k: "n", num: "", label: "Report Number", value: fieldDisplay("reportNo") }, { k: "n", num: "", label: "Date", value: fieldDisplay("dateOfIssue") }, { k: "n", num: "", label: b.label, value: f[b.key] || "" });
+      }
       else if (b.type === "field") { const [num, label] = caNum(b.label); (!num && box && box.grid === "s" ? box.rows : open("n")).push({ k: "n", num, label, value: f[b.key] || "" }); }
       else if (b.type === "fieldpair")   // Class B stage status / assessor / date and time: part of the stage table's box
         (box && box.grid === "s" ? box.rows : open("n")).push({ k: "n", num: "", label: b.labels.join(" / "), value: b.keys.map((k, j) => b.types[j] === "date" ? fmtDate(f[k]) : b.types[j] === "time" ? fmtTime12(f[k]) : f[k]).filter(Boolean).join(b.types[0] === "date" ? ", " : " / ") });
@@ -2154,8 +2167,9 @@ function buildModelABase() {
       else if (b.type === "figure") {                  // fixed picture (e.g. the emergency flowchart)
         box = null;
         const rows = open("n");
-        rows.push({ k: "bar", num: "", title: b.title });
+        if (b.title && !tpl.plain) rows.push({ k: "bar", num: "", title: b.title });
         rows.push({ k: "fig", src: b.src, w: b.w, h: b.h });
+        if (b.title && tpl.plain) rows.push({ k: "cap", text: b.title });
         box = null;
       }
       else if (b.type === "grid") {                    // add/remove-row table: its own box, columns by weight
@@ -2194,6 +2208,7 @@ function buildModelABase() {
       it.rows.forEach((r, i, rows) => {
         const next = rows[i + 1];
         if (r.k === "bar" || r.k === "date" || r.k === "th" || r.k === "gh") r.keep = true;
+        if (it.grid === "g" && next && it.rows.length <= 14) r.keep = true;   // a short add/remove-row table stays whole on one page
         if (i === 0 && rows.length > 2 && isRecordTpl()) r.keep = true;   // never a heading with a single row at the foot of a page
         if (r.k === "p" && next && next.k === "th") r.keep = true;            // caption stays with its table
         if (r.k === "tr" && next && next.k === "tr" && !sec.splitFirst) r.keep = true;           // a table stays whole
@@ -2270,6 +2285,7 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
       return `<div class="ca-row ca-p${cls}${at}><p${r.bullet ? ` class="r-bullet"` : ""}>${inner}</p></div>`;
     }
     case "fig": return `<div class="ca-row ca-fig${at}><img src="${esc(r.src)}" alt="Figure"></div>`;
+    case "cap": return `<div class="ca-row ca-cap${at}><b>${esc(r.text)}</b></div>`;
     case "gh": case "gr": {
       const atg = at.replace('style="', `style="grid-template-columns:${r.w.map(x => x + "fr").join(" ")};`);
       return `<div class="ca-row ca-${r.k} g-g${atg}>${(r.k === "gh" ? r.cols : r.cells).map(c => `<span>${caLines(c).length ? caLines(c).map(l => `<p>${esc(l)}</p>`).join("") : "&nbsp;"}</span>`).join("")}</div>`;
@@ -2280,7 +2296,9 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
 }
 function caSectionHtml(S) {
   // 2.0 / 3.0 (flow) follow the previous section after a gap; the pager decides whether they fit.
-  let h = S.flow
+  let h = S.plain
+    ? (S.title ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar ca-plainbar" data-sid="${esc(S.id)}"${S.ownPage ? ` data-newpage="1"` : ""} data-kwn="1">${esc(S.title)}</div>` : (S.ownPage ? `<div class="ca-gap" data-newpage="1"></div>` : ""))
+    : S.flow
     ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-sid="${esc(S.id)}" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""}${S.sec && S.sec.splitFirst ? ` data-splitfirst="1"` : ""}${S.pair ? ` data-pair="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
     : `<div class="ca-bar" data-newpage="1" data-kwn="1">${esc(S.title)}</div>`;
   S.items.forEach((it, i) => {
@@ -2427,10 +2445,20 @@ function coverPageHtml(f) {
   }
   /* Class B: the supplied full-page image (photo on top, blue band below) is the page
      background; the same dynamic fields as before are laid over the band. */
-  if (tpl.id !== "classA") {
-    return `<div class="a4 cover-page cover-bg">
+  if (tpl.id === "acm") {   // management plan: header line over the photo, title + address in the band, assessor / date / report number strip at the foot
+    return `<div class="a4 cover-page cover-bg acm-cover" style="background-image:url('${tpl.coverImg}')">
+      <div class="acm-head"><b>${f.siteAddress ? esc(f.siteAddress).toUpperCase() : "SITE ADDRESS"}</b><b>${orEmpty(f.reportNo)}</b></div>
       <div class="cover-bg-text">
-        <h1${tpl.id === "failed" ? ' style="font-size:48px"' : ""}>${esc(tpl.docTitle)}</h1>
+        <h1 style="font-size:${tpl.titlePx}px">${esc(tpl.docTitle)}</h1>
+        <div class="cover-photo-address">${f.siteAddress ? esc(f.siteAddress) : "Site Address"}</div>
+      </div>
+      <div class="acm-foot"><b>ASBESTOS ASSESSOR: ${orEmpty(f.assessor)}</b><b>${orEmpty(fmtDate(f.dateOfIssue))}</b><b>${orEmpty(f.reportNo)}</b></div>
+    </div>`;
+  }
+  if (tpl.id !== "classA") {
+    return `<div class="a4 cover-page cover-bg"${tpl.coverImg ? ` style="background-image:url('${tpl.coverImg}')"` : ""}>
+      <div class="cover-bg-text">
+        <h1${tpl.titlePx ? ` style="font-size:${tpl.titlePx}px"` : tpl.id === "failed" ? ' style="font-size:48px"' : ""}>${esc(tpl.docTitle)}</h1>
         <div class="cover-photo-address">${f.siteAddress ? esc(f.siteAddress) : "Insert Address"}</div>
         <div class="cover-photo-meta">Report Number: ${f.reportNo ? esc(f.reportNo) : "Insert Report Number"}</div>
         <div class="cover-photo-meta">Date of Issue: ${fmtDate(f.dateOfIssue) ? esc(fmtDate(f.dateOfIssue)) : "Insert Date of Issue"}</div>
@@ -3053,6 +3081,7 @@ async function buildDocx() {
   const caBox = { style: BorderStyle.SINGLE, size: 8, color: CA.blue };
   const caThin = { style: BorderStyle.SINGLE, size: 4, color: CA.line };
   const caNone = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const PL = !!tpl.plain;   // plain (unboxed) layout
   const CA_W = CONTENT_W, CA_N = [794, 4300, CA_W - 5094], CA_S = [794, 3500, 1400, CA_W - 5694];   // 794 twips = 1.4cm number column
   const caRun = (text, bold, size = 22, color = "000000") => new TextRun({ text, bold: !!bold, size, color, font: "Calibri" });
   const caPara = (children, keep, after = 0) => new Paragraph({ keepNext: !!keep, spacing: { before: 0, after, line: 276 }, children });
@@ -3084,19 +3113,23 @@ async function buildDocx() {
       { paras: [caPara([caRun(r.l + ": ", true), caRun(r.lv)], keep)], width: W[0] + W[1], span: 2 },
       { paras: [caPara([caRun(r.r + ": ", true), caRun(r.rv)], keep)], width: W[2] }];
     else if (r.k === "n") cells = [
-      { paras: one(r.num), width: W[0] },
-      { paras: one(r.label, true), width: W[1] },
-      { paras: (caLines(r.value).length ? caLines(r.value) : [""]).map(l => caPara([caRun(l)], keep)), width: CA_W - W[0] - W[1], span: W.length - 2 }];
+      { paras: one(r.num), width: W[0], fill: PL ? "F2F2F2" : undefined },
+      { paras: one(r.label, true), width: W[1], fill: PL ? "F2F2F2" : undefined },
+      { paras: (caLines(r.value).length ? caLines(r.value) : [""]).map(l => caPara([caRun(l)], keep)), width: CA_W - W[0] - W[1], span: W.length - 2, fill: PL ? "F2F2F2" : undefined }];
     else if (r.k === "fig") {
       const wpx = Math.round((CA_W - 400) / 15), hpx = Math.round(wpx * r.h / r.w);
-      cells = [{ paras: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: false, spacing: { before: 60, after: 60 }, children: figBytes[r.src] ? [new ImageRun({ type: "png", data: figBytes[r.src], transformation: { width: wpx, height: hpx }, altText: { title: "Figure", description: "Emergency procedures chart", name: "fig" } })] : [] })], width: CA_W, span: W.length }];
+      cells = [{ paras: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: false, spacing: { before: 60, after: 60, line: 240, lineRule: "auto" }, children: figBytes[r.src] ? [new ImageRun({ type: "png", data: figBytes[r.src], transformation: { width: wpx, height: hpx }, altText: { title: "Figure", description: "Emergency procedures chart", name: "fig" } })] : [] })], width: CA_W, span: W.length }];
     }
+    else if (r.k === "cap") cells = [{ paras: [caPara([caRun(r.text, true)], keep)], width: CA_W, span: W.length }];
     else if (r.k === "bar" && grid === "g") cells = [
-      { paras: one(r.title, true), width: CA_W, span: W.length, fill: CA.pale }];
+      { paras: PL ? [caPara([caRun(r.title, true, 26, "1B1B6F")], keep, 60)] : one(r.title, true), width: CA_W, span: W.length, fill: PL ? undefined : CA.pale }];
     else if (r.k === "gh" || r.k === "gr") {
       const gh = r.k === "gh", v = gh ? r.cols : r.cells;
-      cells = v.map((t, ci) => ({ paras: (caLines(t).length ? caLines(t) : [""]).map(l => caPara([caRun(l, gh, 20)], keep)), width: W[ci], fill: gh ? CA.pale : undefined, margins: { top: 40, bottom: atBottom ? 100 : 40, left: 100, right: 100 } }));
+      cells = v.map((t, ci) => ({ paras: (caLines(t).length ? caLines(t) : [""]).map(l => caPara([caRun(l, gh, 20, gh && PL ? "FFFFFF" : "000000")], keep)), width: W[ci], fill: gh ? (PL ? CA.blue : CA.pale) : undefined, margins: { top: 40, bottom: atBottom ? 100 : 40, left: 100, right: 100 } }));
     }
+    else if (r.k === "bar" && PL) cells = [
+      { paras: [caPara([caRun(r.num, true, 26, "1B1B6F")], keep, 40)], width: W[0] },
+      { paras: [caPara([caRun(r.title, true, 26, "1B1B6F")], keep, 40)], width: CA_W - W[0], span: W.length - 1 }];
     else if (r.k === "bar") cells = [
       { paras: one(r.num, true), width: W[0], fill: CA.pale },
       { paras: one(r.title, true), width: CA_W - W[0], span: W.length - 1, fill: CA.pale }];
@@ -3117,43 +3150,49 @@ async function buildDocx() {
       ],
       width: CA_W, span: W.length,
       // with the 8pt blank line above/below, no other space is added there
-      margins: { top: grid !== "s" && pad > 0 && (r.first || atTop) ? 0 : (r.first ? 120 : (r.bullet ? 0 : 60)), bottom: r.tight || (grid !== "s" && pad > 0 && atBottom) ? 0 : 60, left: 180, right: 180 }
+      margins: { top: grid !== "s" && pad > 0 && (r.first || atTop) ? 0 : (r.first ? 120 : (r.bullet ? 0 : 60)), bottom: r.tight || (grid !== "s" && pad > 0 && atBottom) ? 0 : 60, left: PL ? 0 : 180, right: PL ? 0 : 180 }
     }];
     else {
       const head = r.k === "th", v = head ? r.cols : r.cells;
       // 2pt (not 3pt) above and below: makes up for the gaps between the stage boxes, so 4.2.1-4.2.4 still share a page
       const margins = { top: 40, bottom: atBottom ? 100 : 40, left: 100, right: 100 };
+      const hf = PL ? CA.blue : CA.pale, hone = (t) => PL && head ? [caPara([caRun(t, true, 22, "FFFFFF")], keep)] : one(t, head);
       cells = [
-        { paras: one(v[0], head), width: W[0] + W[1], span: 2, fill: head ? CA.pale : undefined, margins },
-        { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (r.tone ? (r.tone === "good" ? CA.green : CA.red) : (v[1] === "Yes" && !r.plain ? CA.green : undefined)), margins },
-        { paras: one(v[2], head), width: W[3], fill: head ? CA.pale : undefined, margins }];
+        { paras: hone(v[0]), width: W[0] + W[1], span: 2, fill: head ? hf : undefined, margins },
+        { paras: hone(v[1]), width: W[2], fill: head ? hf : (r.tone ? (r.tone === "good" ? CA.green : CA.red) : (v[1] === "Yes" && !r.plain ? CA.green : undefined)), margins },
+        { paras: hone(v[2]), width: W[3], fill: head ? hf : undefined, margins }];
     }
     const vlines = (grid === "s" && (r.k === "th" || r.k === "tr")) || (grid === "g" && (r.k === "gh" || r.k === "gr"));
     return new TableRow({ cantSplit: true, children: cells.map((c, ci) => caCell(c.paras, c.width, {
       span: c.span, fill: c.fill, top, bottom,
       margins: (m => ({
         ...m,
-        left: ci === 0 ? Math.max(m.left, 240) : m.left,
-        right: ci === cells.length - 1 ? Math.max(m.right, 240) : m.right,
+        left: ci === 0 && !PL ? Math.max(m.left, 240) : m.left,
+        right: ci === cells.length - 1 && !PL ? Math.max(m.right, 240) : m.right,
         top: atTop && r.k === "n" ? Math.max(m.top, 120) : m.top,
         bottom: atBottom && r.k === "n" ? Math.max(m.bottom, 120) : m.bottom
       }))(c.margins || { top: 60, bottom: 60, left: 100, right: 100 }),
-      left: ci === 0 ? caBox : (vlines ? caThin : caNone),
-      right: ci === cells.length - 1 ? caBox : (vlines ? caThin : caNone)
+      left: ci === 0 ? (PL && !vlines ? caNone : caBox) : (vlines ? (PL ? caBox : caThin) : caNone),
+      right: ci === cells.length - 1 ? (PL && !vlines ? caNone : caBox) : (vlines ? (PL ? caBox : caThin) : caNone)
     })) });
   };
   // keepAll: every row stays with the next one; keepLast: so does the box's last row (with what follows)
   const caBoxTable = (box, keepAll, keepLast, pad = 1) => {
     // a thin line above number rows and table rows; none above title bars or paragraph rows
-    const tops = box.rows.map((r, i) => i === 0 ? caBox : (r.k === "n" || r.k === "tr" || r.k === "th" || r.k === "gh" || r.k === "gr" ? caThin : caNone));
+    const gridK = r => r.k === "tr" || r.k === "th" || r.k === "gh" || r.k === "gr";
+    const caWhite = { style: BorderStyle.SINGLE, size: 4, color: "FFFFFF" };
+    const tops = PL
+      ? box.rows.map((r, i) => gridK(r) ? caBox : (r.k === "n" && i ? caWhite : caNone))
+      : box.rows.map((r, i) => i === 0 ? caBox : (r.k === "n" || r.k === "tr" || r.k === "th" || r.k === "gh" || r.k === "gr" ? caThin : caNone));
     const last = box.rows.length - 1;
     if (box.grid === "g") { const tot = box.cw.reduce((x, y) => x + y, 0); caCW = box.cw.map((w, i, arr) => i < arr.length - 1 ? Math.round(CA_W * w / tot) : 0); caCW[caCW.length - 1] = CA_W - caCW.slice(0, -1).reduce((x, y) => x + y, 0); }
     return new Table({
       ...caTableOpts(box.grid === "g" ? caCW : (box.grid === "s" ? CA_S : CA_N)),
-      rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === last ? caBox : tops[i + 1], keepAll && (i < last || keepLast), i === 0, i === last, pad))
+      rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === last ? (PL && !gridK(r) ? caNone : caBox) : tops[i + 1], keepAll && (i < last || keepLast), i === 0, i === last, pad))
     });
   };
-  const caHeadBar = (title) => new Table({
+  const caPlainHead = (title) => new Paragraph({ keepNext: true, spacing: { before: 0, after: 100, line: 240, lineRule: "auto" }, children: [caRun(title, true, 36, "1B1B6F")] });
+  const caHeadBar = (title) => PL ? caPlainHead(title) : new Table({
     ...caTableOpts([CA_W]),
     rows: [new TableRow({ cantSplit: true, children: [new TableCell({
       width: { size: CA_W, type: WidthType.DXA },
@@ -3167,12 +3206,12 @@ async function buildDocx() {
     /* A main section starts a new page, except 2.0 and 3.0 (flow): they follow 12pt below the
        previous section and are kept together, so Word moves them to a new page only when the
        whole section does not fit. Boxes sit 6.5pt apart. */
-    const out = first ? [] : [S.flow && !(S.startsPage && (isRecordTpl() || isClassBFam())) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
-    out.push(caHeadBar(S.title), caSpacer(130, true));
+    const out = first ? [] : [PL ? (S.ownPage ? pageCarrier() : caSpacer(280, true)) : S.flow && !(S.startsPage && (isRecordTpl() || isClassBFam())) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
+    if (!(PL && !S.title)) out.push(caHeadBar(S.title), caSpacer(PL ? 60 : 130, true));
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
       if (it.type === "box") {
-        if (i) out.push(it.page ? pageCarrier() : caSpacer(130, (S.flow && !S.flowBox) || !!it.keepGap));
+        if (i) out.push(it.page ? pageCarrier() : caSpacer(PL ? 100 : 130, (S.flow && !S.flowBox) || !!it.keepGap));
         if (!window.NO_BOX_SPLITS && it.splits && it.splits.length > 1 && it.splits.reduce((a, b) => a + b, 0) === it.rows.length) {
           /* The box runs over a page end: draw one closed box per page (bottom line on the
              page it leaves, top line on the page it continues on). */
@@ -3456,7 +3495,12 @@ async function buildDocx() {
       altText: { title: "AirSafe", description: "AirSafe logo", name: "headlogo" } })] : []),
     new TextRun({ text: "\tReport: " + (f.reportNo || ""), size: A ? 18 : 16, color: INK, font: docFont() })
   ];
-  const pageHeader = new Header({
+  const pageHeader = tpl.plain ? new Header({
+    children: [new Paragraph({
+      tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W }], spacing: { after: 200 },
+      children: [new TextRun({ text: (f.siteAddress || "SITE ADDRESS").toUpperCase() + "\t" + (f.reportNo || ""), bold: true, size: 20, color: "000000", font: docFont() })]
+    })]
+  }) : new Header({
     children: [new Paragraph({
       tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W }],
       border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: A ? "88B6E0" : "5FD7B5", space: 4 } },
@@ -3464,7 +3508,12 @@ async function buildDocx() {
       children: headerChildren
     })]
   });
-  const pageFooter = new Footer({
+  const pageFooter = tpl.plain ? new Footer({
+    children: [new Paragraph({
+      alignment: AlignmentType.CENTER,
+      children: [new TextRun({ children: ["Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES], size: 20, font: docFont(), color: "000000" })]
+    })]
+  }) : new Footer({
     children: [new Paragraph({
       tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W }],
       border: { top: { style: BorderStyle.SINGLE, size: 4, color: A ? "88B6E0" : "DDE3EA", space: 4 } },
@@ -3498,6 +3547,7 @@ async function photoCoverSection() {
   const { Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, BorderStyle, WidthType,
           TabStopType, HeightRule, VerticalAlign, Header, Footer,
           HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType } = docx;
+  const ACMC = tpl.id === "acm";
   const f = report.fields;
   const W = 11906, H = 16838, IMG_H = 9800, SIDE = 740, BLUE = "88B6E0";
   const LONG_TITLE = 0;   // a 3-line title needs a taller band (the foot row gives up the same height)
@@ -3506,7 +3556,7 @@ async function photoCoverSection() {
   let background;
   if (tpl.id !== "classA") {
     // Class B, Failed and DCU use the supplied page-sized image (cover-bg.jpg) as is.
-    const res = await fetch("cover-bg.jpg");
+    const res = await fetch(tpl.coverImg || "cover-bg.jpg");
     if (!res.ok) throw new Error("cover background image could not be loaded");
     background = new Uint8Array(await res.arrayBuffer());
   } else {
@@ -3538,12 +3588,17 @@ async function photoCoverSection() {
   const tiny = () => new Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: "exact" }, children: [new TextRun({ text: "", size: 2 })] });
 
   // Empty row that keeps the text below the photo; the background image shows through.
+  const dark = (text, o = {}) => new TextRun({ text, font: docFont(), color: "1B1B6F", bold: true, size: 20, ...o });
   const photoRow = new TableRow({
     height: { value: IMG_H, rule: HeightRule.EXACT },
     children: [new TableCell({
-      borders: noBorders, margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      borders: noBorders, margins: { top: ACMC ? 330 : 0, bottom: 0, left: ACMC ? SIDE : 0, right: ACMC ? SIDE : 0 },
       width: { size: W, type: WidthType.DXA },
-      children: [tiny()]
+      children: ACMC ? [new Paragraph({
+        spacing: { before: 0, after: 0, line: 240, lineRule: "auto" },
+        tabStops: [{ type: TabStopType.RIGHT, position: innerW }],
+        children: [dark((f.siteAddress || "SITE ADDRESS").toUpperCase()), dark("\t" + (f.reportNo || ""))]
+      })] : [tiny()]
     })]
   });
 
@@ -3554,8 +3609,10 @@ async function photoCoverSection() {
       margins: { top: 520, bottom: 0, left: SIDE + 240, right: SIDE },
       width: { size: W, type: WidthType.DXA },
       children: [
-        new Paragraph({ spacing: { before: 0, after: 160 }, children: [white(tpl.docTitle, { bold: true, size: tpl.id === "failed" ? 72 : 92 })] }),
-        ...(tpl.id !== "classA" ? [
+        new Paragraph({ spacing: { before: 0, after: 160, ...(tpl.titleHalfPts ? { line: 240, lineRule: "auto" } : {}) }, children: [white(tpl.docTitle, { bold: true, size: tpl.titleHalfPts || (tpl.id === "failed" ? 72 : 92) })] }),
+        ...(ACMC ? [
+          new Paragraph({ spacing: { before: 0, after: 80 }, children: [white(f.siteAddress || "Site Address", { size: 32 })] })
+        ] : tpl.id !== "classA" ? [
           // Class B / Failed / DCU: site address, report number, date of issue: date of issue, report number, site address.
           new Paragraph({ spacing: { before: 0, after: 80 }, children: [white(f.siteAddress || "Insert Address", { size: 32 })] }),
           new Paragraph({ spacing: { before: 0, after: 60 }, children: [white("Report Number: " + (f.reportNo || "Insert Report Number"), { size: 22 })] }),
@@ -3580,7 +3637,11 @@ async function photoCoverSection() {
       borders: noBorders, verticalAlign: VerticalAlign.BOTTOM,
       margins: { top: 0, bottom: 0, left: SIDE, right: SIDE },
       width: { size: W, type: WidthType.DXA },
-      children: [
+      children: ACMC ? [new Paragraph({
+        spacing: { before: 0, after: 0, line: 240, lineRule: "auto" },
+        tabStops: [{ type: TabStopType.CENTER, position: Math.round(innerW / 2) }, { type: TabStopType.RIGHT, position: innerW }],
+        children: [dark("ASBESTOS ASSESSOR: " + (f.assessor || "")), dark("\t" + (fmtDate(f.dateOfIssue) || "") + "\t" + (f.reportNo || ""))]
+      })] : [
         new Paragraph({
           spacing: { before: 0, after: 140 },
           children: [white(f.assessor || "", { bold: true, size: 22 })]
