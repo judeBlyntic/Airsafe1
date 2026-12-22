@@ -4564,7 +4564,7 @@ function prebuildShare() {
     try {
       const blob = await buildDocx();
       if (!mine()) return;       // report changed meanwhile; a newer build runs
-      prebuilt.docx = [new File([blob], docxFileName(), { type: WORD_MIME }), ...attachedFiles()];
+      prebuilt.docx = [new File([blob], docxFileName(), { type: WORD_MIME })];   // Word file on its own (extra files can make phones refuse)
       updateShareButtons();
       if (!IS_PHONE) sendStatus("Word file is ready — tap “Share Word file”.");
       if (IS_PHONE) {            // phone: the client button only ever shares the PDF (never the editable Word file)
@@ -4612,7 +4612,7 @@ function doShare(kind) {
     async err => {
       if (err.name === "AbortError") return;
       await downloadAll(files);
-      sendStatus("Your phone wouldn’t open the share sheet for this file, so it was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
+      sendStatus("Your phone wouldn’t open the share sheet for this file (" + (err.name || "error") + (err.message ? ": " + err.message : "") + "), so it was SAVED to your Downloads instead. Open your email app, start a new email and attach it from Downloads.", true);
     });
 }
 document.getElementById("btnShare").addEventListener("click", () => doShare(IS_PHONE ? "pdf" : "docx"));
