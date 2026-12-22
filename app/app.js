@@ -201,13 +201,16 @@ async function migrateLegacyDraft() {
 }
 
 let saveTimer = null;
+let savePending = false;
 function scheduleSave() {
+  savePending = true;
   setStatus("Editing…", true);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 600);
 }
 function saveNow() {
   if (!report) return;
+  savePending = false;
   report.updatedAt = Date.now();
   dbPut(report).then(
     () => setStatus("Saved", false),
@@ -4445,54 +4448,73 @@ document.getElementById("btnDownloadAttach").addEventListener("click", function 
   });
 });
 
-let pendingShareFiles = null;   // Word file built but waiting for a second tap (browsers want a fresh tap to open the share sheet)
+/* Share with the client: the Word file is built IN ADVANCE (when the Send tab opens), so the share sheet can
+   open instantly on the tap. Phones only allow the share sheet within a moment of a tap, and building the
+   Word file takes a few seconds. */
+const SHARE_LABEL = "📤 Share / Email with attachment";
+let prebuilt = { key: null, files: null, building: false };
+function shareKey() { return report ? report.id + ":" + report.updatedAt : null; }
 function shareOpts(files) {
   return { files, title: document.getElementById("emailSubject").value, text: document.getElementById("emailBody").value };
 }
+function setShareBtn(text, busy) {
+  const b = document.getElementById("btnShare");
+  b.textContent = text; b.classList.toggle("is-busy", !!busy);
+}
+function prebuildShare() {
+  if (!report) return;
+  if (savePending) { clearTimeout(saveTimer); saveNow(); }      // make sure the latest edits are in the file
+  const key = shareKey();
+  if (prebuilt.key === key && (prebuilt.files || prebuilt.building)) return;
+  prebuilt = { key, files: null, building: true };
+  setShareBtn("⏳ Preparing Word file… (a few seconds)", true);
+  (async () => {
+    try {
+      const blob = await buildDocx();
+      const file = new File([blob], docxFileName(), { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+      if (prebuilt.key !== key) return;                        // report changed meanwhile; a newer build runs
+      prebuilt = { key, files: [file, ...attachedFiles()], building: false };
+      setShareBtn(SHARE_LABEL, false);
+      sendStatus("Word file is ready — tap “Share / Email with attachment”.");
+    } catch (e) {
+      console.error(e);
+      if (prebuilt.key === key) prebuilt = { key: null, files: null, building: false };
+      setShareBtn(SHARE_LABEL, false);
+      sendStatus("Something went wrong preparing the Word file: " + e.message, true);
+    }
+  })();
+}
 document.getElementById("btnShare").addEventListener("click", function () {
-  const btn = this;
-  if (pendingShareFiles) {                       // second tap: share straight away
-    const files = pendingShareFiles; pendingShareFiles = null;
-    btn.textContent = "📤 Share / Email with attachment";
-    navigator.share(shareOpts(files)).then(
-      () => sendStatus("Share sheet opened — choose your email app."),
-      async err => {
-        if (err.name === "AbortError") return;
-        await downloadAll(files);
-        sendStatus("Your phone wouldn’t open the share sheet for this file, so the Word file was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
-      });
-    return;
-  }
-  withBusy(this, async () => {
-    const blob = await buildDocx();
-    const file = new File([blob], docxFileName(), {
-      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    });
-    const files = [file, ...attachedFiles()];
-    if (navigator.canShare && navigator.canShare({ files })) {
-      let needTap = false, shareFailed = false;
-      await navigator.share(shareOpts(files)).catch(err => {
-        if (err.name === "NotAllowedError") needTap = true;      // too slow after the tap: ask for one more tap
-        else if (err.name !== "AbortError") { shareFailed = true; }
-      });
-      if (shareFailed) {
-        await downloadAll(files);
-        sendStatus("Your phone wouldn’t open the share sheet for this file, so the Word file was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
-        return;
-      }
-      if (needTap) {
-        pendingShareFiles = files;
-        sendStatus("Word file is ready. Tap the Share button once more to open your email app.");
-        setTimeout(() => { if (pendingShareFiles) btn.textContent = "📤 Tap again to share"; }, 80);
-        return;
-      }
-      sendStatus(`Share sheet opened — choose your email app to send with the report${files.length > 1 ? " and " + (files.length - 1) + " attached file(s)" : ""}.`);
-    } else {
+  if (!report) return;
+  // Browsers with no file sharing: download the files and open the email app, as before.
+  if (!(navigator.canShare && navigator.share)) {
+    withBusy(this, async () => {
+      const blob = await buildDocx();
+      const files = [new File([blob], docxFileName(), { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), ...attachedFiles()];
       await downloadAll(files);
       openMailto();
-      sendStatus(`Sharing with attachments isn’t supported in this browser, so the Word file${files.length > 1 ? " and attached files were" : " was"} downloaded and your email app was opened — just attach ${files.length > 1 ? "them" : "the downloaded file"}.`);
-    }
-  });
+      sendStatus(`Sharing with attachments isn’t supported in this browser, so the Word file${files.length > 1 ? " and attached files were" : " was"} downloaded and your email app was opened. Attach the downloaded file${files.length > 1 ? "s" : ""} to the email.`);
+    });
+    return;
+  }
+  const stale = prebuilt.key !== shareKey();
+  if (stale || !prebuilt.files) {                              // not ready yet: start/continue building, no share this tap
+    if (stale) prebuildShare();
+    sendStatus("Still preparing the Word file — wait for the button to say Share, then tap it.");
+    return;
+  }
+  const files = prebuilt.files;
+  if (!navigator.canShare({ files })) {
+    downloadAll(files).then(() => sendStatus("Your browser can’t share this file directly, so the Word file was SAVED to your Downloads. Attach it from there.", true));
+    return;
+  }
+  navigator.share(shareOpts(files)).then(
+    () => sendStatus("Share sheet opened — choose your email app."),
+    async err => {
+      if (err.name === "AbortError") return;
+      await downloadAll(files);
+      sendStatus("Your phone wouldn’t open the share sheet for this file, so the Word file was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
+    });
 });
 
 document.getElementById("btnMailto").addEventListener("click", () => {
@@ -4515,7 +4537,7 @@ document.querySelectorAll(".tab").forEach(tab => {
     const which = tab.dataset.tab;
     showView(which);
     if (which === "review") renderReview();
-    if (which === "send") { defaultEmailFields(); updateAttachButton(); }
+    if (which === "send") { defaultEmailFields(); updateAttachButton(); prebuildShare(); }
   });
 });
 
