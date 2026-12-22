@@ -1978,7 +1978,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || isRecordTpl(), pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || isRecordTpl(), pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title) && !(tpl.id === "classBU" && /SOIL/.test(sec.title))) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -2008,7 +2008,7 @@ function buildModelABase() {
           i++;
         } else {
           box = null;                                                // every sub-item title starts its own box
-          if (b.toggle === "acmsRemaining") nextPage = true;         // 4.3 stands on its own page
+          if (b.toggle === "acmsRemaining" && tpl.id !== "classBU") nextPage = true;   // 4.3 stands on its own page (not in the short <10m² certificate)
           open("n").push({ k: "bar", num, title });
           if (nx && nx.type === "text" && !caLines(f[nx.key]).length) open("n").push({ k: "p", text: "" });
         }
@@ -2355,7 +2355,7 @@ function renderReview() {
   // and Limitations must each stand alone on their own A4 page(s), separate from
   // whatever precedes or follows them.
   const soloSecIds = (tpl.id === "classA" || isClassBFam())
-    ? tpl.sections.filter(s => s.title.includes("AIRBORNE FIBRE MONITORING") || s.title.includes("NOTES AND LIMITATIONS")).map(s => s.id)
+    ? tpl.sections.filter(s => (tpl.id !== "classBU" && s.title.includes("AIRBORNE FIBRE MONITORING")) || s.title.includes("NOTES AND LIMITATIONS")).map(s => s.id)
     : [];
   let soloPending = false;
 
@@ -2365,7 +2365,7 @@ function renderReview() {
     const isAppendixH2 = block.tagName === "H2" && block.textContent.startsWith("APPENDIX");
     const isSignificantHeading = block.tagName === "H2" || (block.tagName === "H3" && block.hasAttribute("data-toggle"));
     const isSoloStart = isSignificantHeading && (
-      block.tagName === "H3" ? block.dataset.toggle === "acmsRemaining" : soloSecIds.includes(block.dataset.secid)
+      block.tagName === "H3" ? (block.dataset.toggle === "acmsRemaining" && tpl.id !== "classBU") : soloSecIds.includes(block.dataset.secid)
     );
 
     let forceNewPage = false;
@@ -3112,7 +3112,7 @@ async function buildDocx() {
         const nx = secBlocks[bi + 1];
         if (nx && nx.type === "text" && isBoxedText(nx.key)) {
           // 4.3 gets its own page as a separate box, matching the Review preview.
-          if (b.toggle === "acmsRemaining" && framed) { flushFrame(); boxOwnPage = true; compact = false; }
+          if (b.toggle === "acmsRemaining" && framed && tpl.id !== "classBU") { flushFrame(); boxOwnPage = true; compact = false; }
           boxTitle = b.text;   // drawn as a filled title bar + bordered body with the text block below
         } else children.push(H2(b.text));
       }
