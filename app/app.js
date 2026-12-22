@@ -260,7 +260,6 @@ function openReport(r) {
   tpl = TEMPLATES[r.templateId];
   initHistory();
   renderEdit();
-  document.getElementById("emailTo").value = "";
   document.getElementById("emailSubject").value = "";
   document.getElementById("emailBody").value = "";
   showView("edit");
@@ -4616,7 +4615,7 @@ function doShare(kind) {
 document.getElementById("btnShare").addEventListener("click", () => doShare(IS_PHONE ? "pdf" : "docx"));
 
 function openMailto() {
-  const to = document.getElementById("emailTo").value.trim();
+  const to = "";
   const subject = encodeURIComponent(document.getElementById("emailSubject").value);
   const body = encodeURIComponent(document.getElementById("emailBody").value);
   window.location.href = `mailto:${encodeURIComponent(to)}?subject=${subject}&body=${body}`;
