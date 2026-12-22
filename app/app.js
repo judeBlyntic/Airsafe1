@@ -34,6 +34,73 @@ const dbPut = (report) => dbOp("readwrite", s => s.put(report));
 const dbDelete = (id) => dbOp("readwrite", s => s.delete(id));
 const dbGetAll = () => dbOp("readonly", s => s.getAll());
 
+/* Recently deleted: a deleted report is moved here (own small database) for 30 days so it can be restored. */
+let trashPromise = null;
+function trashDb() {
+  if (!trashPromise) trashPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open("airsafe_trash", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("trash", { keyPath: "id" });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return trashPromise;
+}
+const trashOp = (mode, fn) => trashDb().then(d => new Promise((resolve, reject) => {
+  const tx = d.transaction("trash", mode);
+  const out = fn(tx.objectStore("trash"));
+  tx.oncomplete = () => resolve(out && out.result);
+  tx.onerror = () => reject(tx.error);
+}));
+const trashPut = rec => trashOp("readwrite", s => s.put(rec));
+const trashDelete = id => trashOp("readwrite", s => s.delete(id));
+const trashAll = () => trashOp("readonly", s => s.getAll());
+const TRASH_DAYS = 30;
+
+async function restoreDeleted(id) {
+  const rec = (await trashAll()).find(x => x.id === id);
+  if (!rec) return;
+  await dbPut(rec.report);
+  await trashDelete(id);
+  const bar = document.getElementById("undoBar"); if (bar) bar.hidden = true;
+  renderHome();
+}
+function showUndoBar(id, label) {
+  const bar = document.getElementById("undoBar");
+  if (!bar) return;
+  bar.innerHTML = "";
+  const msg = document.createElement("span"); msg.textContent = `Deleted ${label}. `;
+  const btn = document.createElement("button"); btn.type = "button"; btn.textContent = "↶ Undo delete";
+  btn.addEventListener("click", () => restoreDeleted(id));
+  bar.append(msg, btn);
+  bar.hidden = false;
+  clearTimeout(showUndoBar.t);
+  showUndoBar.t = setTimeout(() => { bar.hidden = true; }, 15000);
+}
+async function renderTrash() {
+  const btn = document.getElementById("btnTrash"), panel = document.getElementById("trashPanel");
+  if (!btn || !panel) return;
+  let items = [];
+  try { items = await trashAll(); } catch (e) { console.error(e); }
+  const cutoff = Date.now() - TRASH_DAYS * 86400000;
+  for (const x of items.filter(x => x.deletedAt < cutoff)) { await trashDelete(x.id); }
+  items = items.filter(x => x.deletedAt >= cutoff).sort((x, y) => y.deletedAt - x.deletedAt);
+  btn.hidden = items.length === 0;
+  btn.textContent = `Recently deleted (${items.length}) — show list`;
+  const und = document.getElementById("btnUndoDelete");
+  if (und) { und.hidden = items.length === 0; und.dataset.id = items[0] ? items[0].id : ""; und.title = items[0] ? "Bring back the report you deleted last" : ""; }
+  panel.innerHTML = "";
+  if (!items.length) panel.hidden = true;
+  items.forEach(x => {
+    const r = x.report, t = TEMPLATES[r.templateId];
+    const row = document.createElement("div"); row.className = "trash-row";
+    const info = document.createElement("span");
+    info.textContent = `${t ? t.tileName : "Report"}${r.fields && r.fields.siteAddress ? " — " + r.fields.siteAddress : ""} · deleted ${new Date(x.deletedAt).toLocaleDateString("en-NZ", { day: "numeric", month: "short" })}`;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "Restore";
+    b.addEventListener("click", () => restoreDeleted(x.id));
+    row.append(info, b); panel.appendChild(row);
+  });
+}
+
 /* ================= Report model ================= */
 
 let report = null;          // the currently open report (null on home screen)
@@ -46,7 +113,7 @@ function blankReport(templateId) {
     templateId,
     createdAt: Date.now(),
     updatedAt: Date.now(),
-    fields: {}, tables: {}, photos: {}, attachments: {},
+    fields: {}, tables: {}, grids: {}, photos: {}, attachments: {},
     hiddenSections: t.sections.filter(s => s.defaultHidden).map(s => s.id), hiddenBlocks: []
   };
   t.cover.fields.forEach(f => r.fields[f.key] = f.def !== undefined ? f.def : "");
@@ -62,6 +129,7 @@ function blankReport(templateId) {
       pickSyncTable(b, r.fields[b.pickKey], (k, i, v) => { if (r.tables[k] && r.tables[k][i]) r.tables[k][i].verified = v; });
     }
     if (b.type === "fieldpair") b.keys.forEach(k => { if (!(k in r.fields)) r.fields[k] = ""; });
+    if (b.type === "grid") r.grids[b.key] = (b.rows || []).map(row => row.slice());   // add/remove-row table: starts with the example rows
     if (b.type === "table") r.tables[b.key] = b.items.map((_, i) => ({ verified: (b.verified && b.verified[i]) || "", comments: (b.comments && b.comments[i]) || "" }));
   }));
   t.sections.forEach(sec => {
@@ -178,6 +246,7 @@ async function goHome() {
 
 function openReport(r) {
   report = r;
+  if (!report.grids) report.grids = {};
   tpl = TEMPLATES[r.templateId];
   initHistory();
   renderEdit();
@@ -196,6 +265,7 @@ async function createReport(templateId) {
 /* ================= Home view (history) ================= */
 
 async function renderHome() {
+  renderTrash();
   const grid = document.getElementById("historyGrid");
   let reports = [];
   try { reports = await dbGetAll(); } catch (e) { console.error(e); }
@@ -232,9 +302,11 @@ async function renderHome() {
     del.textContent = "✕";
     del.addEventListener("click", async (ev) => {
       ev.stopPropagation();
-      if (!confirm(`Delete this ${t.tileName}${addr ? " for " + addr : ""}? This cannot be undone.`)) return;
+      if (!confirm(`Delete this ${t.tileName}${addr ? " for " + addr : ""}? You can undo this afterwards.`)) return;
+      await trashPut({ id: r.id, deletedAt: Date.now(), report: r });   // keep a copy so it can be restored
       await dbDelete(r.id);
-      renderHome();
+      await renderHome();
+      showUndoBar(r.id, t.tileName + (addr ? " for " + addr : ""));
     });
     tile.appendChild(del);
     tile.addEventListener("click", () => openReport(hydrate(r)));
@@ -275,6 +347,7 @@ function getSnapshot() {
   return JSON.stringify({
     fields: report.fields,
     tables: report.tables,
+    grids: report.grids,
     photos: report.photos,
     attachments: report.attachments,
     hiddenBlocks: report.hiddenBlocks
@@ -356,6 +429,7 @@ function restoreSnapshot(snapStr) {
   
   report.fields = snap.fields;
   report.tables = snap.tables;
+  report.grids = snap.grids || {};
   report.photos = snap.photos;
   report.attachments = snap.attachments || {};
   report.hiddenBlocks = snap.hiddenBlocks || [];
@@ -1108,6 +1182,60 @@ function renderBlock(b) {
     sig.title = "Signature (included automatically in the report)";
     row.appendChild(sig);
     return row;
+  }
+  if (b.type === "figure") {
+    const wrap = document.createElement("div");
+    const h = document.createElement("div"); h.className = "sub-title"; h.textContent = b.title; wrap.appendChild(h);
+    const im = document.createElement("img"); im.src = b.src; im.alt = b.title; im.style.cssText = "max-width:100%;border:1px solid #c9ddf2;border-radius:8px";
+    wrap.appendChild(im);
+    const n = document.createElement("div"); n.className = "table-caption"; n.textContent = "Fixed figure: included automatically in the report."; wrap.appendChild(n);
+    return wrap;
+  }
+  if (b.type === "grid") {
+    const wrap = document.createElement("div");
+    wrap.className = "grid-edit";
+    const h = document.createElement("div");
+    h.className = "sub-title";
+    h.textContent = b.title;
+    wrap.appendChild(h);
+    if (b.caption) { const cap = document.createElement("div"); cap.className = "table-caption"; cap.textContent = b.caption; wrap.appendChild(cap); }
+    const holder = document.createElement("div");
+    holder.className = "grid-scroll";
+    wrap.appendChild(holder);
+    const draw = () => {
+      const rows = report.grids[b.key] = report.grids[b.key] || [];
+      holder.innerHTML = "";
+      const tbl = document.createElement("table");
+      tbl.className = "check-table grid-table";
+      tbl.innerHTML = `<thead><tr>${b.cols.map(c => `<th style="width:${c.w}%">${esc(c.h)}</th>`).join("")}<th class="grid-x"></th></tr></thead>`;
+      const tb = document.createElement("tbody");
+      rows.forEach((row, ri) => {
+        const tr = document.createElement("tr");
+        b.cols.forEach((c, ci) => {
+          const td = document.createElement("td");
+          const ta = document.createElement("textarea");
+          ta.rows = 2; ta.spellcheck = true; ta.lang = "en";
+          ta.value = row[ci] || "";
+          ta.addEventListener("input", () => { pushHistory(); row[ci] = ta.value; scheduleSave(); });
+          td.appendChild(ta); tr.appendChild(td);
+        });
+        const tdx = document.createElement("td");
+        tdx.className = "grid-x";
+        const del = document.createElement("button");
+        del.type = "button"; del.className = "grid-del"; del.title = "Remove this row"; del.textContent = "✕";
+        del.addEventListener("click", () => { pushHistory(); rows.splice(ri, 1); scheduleSave(); draw(); });
+        tdx.appendChild(del); tr.appendChild(tdx);
+        tb.appendChild(tr);
+      });
+      tbl.appendChild(tb);
+      holder.appendChild(tbl);
+      const add = document.createElement("button");
+      add.type = "button"; add.className = "grid-add"; add.textContent = "+ Add row";
+      add.addEventListener("click", () => { pushHistory(); rows.push(b.cols.map(() => "")); scheduleSave(); draw(); });
+      holder.appendChild(add);
+    };
+    draw();
+    return wrap;
   }
   if (b.type === "table") {
     const wrap = document.createElement("div");
@@ -2017,6 +2145,25 @@ function buildModelABase() {
       else if (b.type === "fieldpair")   // Class B stage status / assessor / date and time: part of the stage table's box
         (box && box.grid === "s" ? box.rows : open("n")).push({ k: "n", num: "", label: b.labels.join(" / "), value: b.keys.map((k, j) => b.types[j] === "date" ? fmtDate(f[k]) : b.types[j] === "time" ? fmtTime12(f[k]) : f[k]).filter(Boolean).join(b.types[0] === "date" ? ", " : " / ") });
       else if (b.type === "text") open(/^stage\dNote$/.test(b.key) ? "s" : "n").push(...caLines(f[b.key]).map(text => ({ k: "p", text })));
+      else if (b.type === "figure") {                  // fixed picture (e.g. the emergency flowchart)
+        box = null;
+        const rows = open("n");
+        rows.push({ k: "bar", num: "", title: b.title });
+        rows.push({ k: "fig", src: b.src, w: b.w, h: b.h });
+        box = null;
+      }
+      else if (b.type === "grid") {                    // add/remove-row table: its own box, columns by weight
+        box = null;
+        const rows = open("g"), [num, title] = caNum(b.title);
+        S.items[S.items.length - 1].cw = b.cols.map(c => c.w);
+        rows.push({ k: "bar", num: "", title: b.title });
+        if (b.caption) rows.push({ k: "p", text: b.caption });
+        rows.push({ k: "gh", cols: b.cols.map(c => c.h), w: b.cols.map(c => c.w) });
+        const data = (report.grids && report.grids[b.key]) || [];
+        data.forEach(r => rows.push({ k: "gr", cells: b.cols.map((c, ci) => r[ci] || ""), w: b.cols.map(c => c.w) }));
+        if (!data.length) rows.push({ k: "gr", cells: b.cols.map(() => ""), w: b.cols.map(c => c.w) });
+        box = null;
+      }
       else if (b.type === "table") {                  // 4.2.1-4.2.4: one box per stage table
         box = null;
         const rows = open("s"), [num, title] = caNum(b.title);
@@ -2040,7 +2187,7 @@ function buildModelABase() {
       if (it.type !== "box") return;
       it.rows.forEach((r, i, rows) => {
         const next = rows[i + 1];
-        if (r.k === "bar" || r.k === "date" || r.k === "th") r.keep = true;
+        if (r.k === "bar" || r.k === "date" || r.k === "th" || r.k === "gh") r.keep = true;
         if (i === 0 && rows.length > 2 && isRecordTpl()) r.keep = true;   // never a heading with a single row at the foot of a page
         if (r.k === "p" && next && next.k === "th") r.keep = true;            // caption stays with its table
         if (r.k === "tr" && next && next.k === "tr" && !sec.splitFirst) r.keep = true;           // a table stays whole
@@ -2115,6 +2262,11 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
       const cls = (r.first ? " p-first" : (r.bullet ? " p-bul" : "")) + (r.tight ? " p-tight" : "") + (grid === "s" ? " ca-gs" : "");
       const inner = r.bullet ? `<span class="r-bl">•</span>${esc(r.text.trim().replace(/^•\s*/, ""))}` : (r.text ? esc(r.text) : "&nbsp;");
       return `<div class="ca-row ca-p${cls}${at}><p${r.bullet ? ` class="r-bullet"` : ""}>${inner}</p></div>`;
+    }
+    case "fig": return `<div class="ca-row ca-fig${at}><img src="${esc(r.src)}" alt="Figure"></div>`;
+    case "gh": case "gr": {
+      const atg = at.replace('style="', `style="grid-template-columns:${r.w.map(x => x + "fr").join(" ")};`);
+      return `<div class="ca-row ca-${r.k} g-g${atg}>${(r.k === "gh" ? r.cols : r.cells).map(c => `<span>${caLines(c).length ? caLines(c).map(l => `<p>${esc(l)}</p>`).join("") : "&nbsp;"}</span>`).join("")}</div>`;
     }
     case "th": return `<div class="ca-row ca-th g-s${at}><b class="c-item">${esc(r.cols[0])}</b><b>${esc(r.cols[1])}</b><b>${esc(r.cols[2])}</b></div>`;
     default: return `<div class="ca-row ca-tr g-s${at}><span class="c-item">${esc(r.cells[0])}</span><span${r.tone ? ` class="ca-${r.tone === "good" ? "yes" : "no"}"` : (r.cells[1] === "Yes" && !r.plain ? ` class="ca-yes"` : "")}>${esc(r.cells[1])}</span><span>${esc(r.cells[2])}</span></div>`;
@@ -2680,6 +2832,8 @@ async function buildDocx() {
   const INK = A ? "000000" : NAVY;   // Class A uses only the cover colours: baby blue, white, black
   const LINE = A ? { line: 276 } : {};
   const outer = [];
+  const figBytes = {};   // fixed figures (flowchart): loaded once
+  for (const sec of tpl.sections) for (const b of (sec.blocks || [])) if (b.type === "figure") { try { figBytes[b.src] = await fetch(b.src).then(r => r.arrayBuffer()); } catch (e) { /* figure optional */ } }
 
   /* Compact mode (8pt type, tighter spacing) is used for the two areas that must fit one
      page: 2.0 + 3.0 and the 4.2.x tables. The Review uses the same values. Not used by Class A. */
@@ -2913,8 +3067,9 @@ async function buildDocx() {
   });
   /* Inner spacing, the same on every box as in 6.0: 9pt clear of the box sides (the first and last
      cell of each row), and a little more room above the first row and below the last. */
+  let caCW = null;   // column widths of the add/remove-row table being drawn (grid "g")
   const caRow = (r, grid, top, bottom, force, atTop, atBottom, pad = 1) => {
-    const W = grid === "s" ? CA_S : CA_N, keep = r.keep || force;
+    const W = grid === "g" ? caCW : (grid === "s" ? CA_S : CA_N), keep = r.keep || force;
     const one = (s, bold) => [caPara([caRun(s, bold)], keep)];
     let cells;
     if (r.k === "date" && !r.r) cells = [   // one label: value pair, lined up with "Date of Issue"
@@ -2926,6 +3081,16 @@ async function buildDocx() {
       { paras: one(r.num), width: W[0] },
       { paras: one(r.label, true), width: W[1] },
       { paras: (caLines(r.value).length ? caLines(r.value) : [""]).map(l => caPara([caRun(l)], keep)), width: CA_W - W[0] - W[1], span: W.length - 2 }];
+    else if (r.k === "fig") {
+      const wpx = Math.round((CA_W - 400) / 15), hpx = Math.round(wpx * r.h / r.w);
+      cells = [{ paras: [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: false, spacing: { before: 60, after: 60 }, children: figBytes[r.src] ? [new ImageRun({ type: "png", data: figBytes[r.src], transformation: { width: wpx, height: hpx }, altText: { title: "Figure", description: "Emergency procedures chart", name: "fig" } })] : [] })], width: CA_W, span: W.length }];
+    }
+    else if (r.k === "bar" && grid === "g") cells = [
+      { paras: one(r.title, true), width: CA_W, span: W.length, fill: CA.pale }];
+    else if (r.k === "gh" || r.k === "gr") {
+      const gh = r.k === "gh", v = gh ? r.cols : r.cells;
+      cells = v.map((t, ci) => ({ paras: (caLines(t).length ? caLines(t) : [""]).map(l => caPara([caRun(l, gh, 20)], keep)), width: W[ci], fill: gh ? CA.pale : undefined, margins: { top: 40, bottom: atBottom ? 100 : 40, left: 100, right: 100 } }));
+    }
     else if (r.k === "bar") cells = [
       { paras: one(r.num, true), width: W[0], fill: CA.pale },
       { paras: one(r.title, true), width: CA_W - W[0], span: W.length - 1, fill: CA.pale }];
@@ -2957,7 +3122,7 @@ async function buildDocx() {
         { paras: one(v[1], head), width: W[2], fill: head ? CA.pale : (r.tone ? (r.tone === "good" ? CA.green : CA.red) : (v[1] === "Yes" && !r.plain ? CA.green : undefined)), margins },
         { paras: one(v[2], head), width: W[3], fill: head ? CA.pale : undefined, margins }];
     }
-    const vlines = grid === "s" && (r.k === "th" || r.k === "tr");
+    const vlines = (grid === "s" && (r.k === "th" || r.k === "tr")) || (grid === "g" && (r.k === "gh" || r.k === "gr"));
     return new TableRow({ cantSplit: true, children: cells.map((c, ci) => caCell(c.paras, c.width, {
       span: c.span, fill: c.fill, top, bottom,
       margins: (m => ({
@@ -2974,10 +3139,11 @@ async function buildDocx() {
   // keepAll: every row stays with the next one; keepLast: so does the box's last row (with what follows)
   const caBoxTable = (box, keepAll, keepLast, pad = 1) => {
     // a thin line above number rows and table rows; none above title bars or paragraph rows
-    const tops = box.rows.map((r, i) => i === 0 ? caBox : (r.k === "n" || r.k === "tr" || r.k === "th" ? caThin : caNone));
+    const tops = box.rows.map((r, i) => i === 0 ? caBox : (r.k === "n" || r.k === "tr" || r.k === "th" || r.k === "gh" || r.k === "gr" ? caThin : caNone));
     const last = box.rows.length - 1;
+    if (box.grid === "g") { const tot = box.cw.reduce((x, y) => x + y, 0); caCW = box.cw.map((w, i, arr) => i < arr.length - 1 ? Math.round(CA_W * w / tot) : 0); caCW[caCW.length - 1] = CA_W - caCW.slice(0, -1).reduce((x, y) => x + y, 0); }
     return new Table({
-      ...caTableOpts(box.grid === "s" ? CA_S : CA_N),
+      ...caTableOpts(box.grid === "g" ? caCW : (box.grid === "s" ? CA_S : CA_N)),
       rows: box.rows.map((r, i) => caRow(r, box.grid, tops[i], i === last ? caBox : tops[i + 1], keepAll && (i < last || keepLast), i === 0, i === last, pad))
     });
   };
@@ -3637,6 +3803,8 @@ if (!document.documentElement.requestFullscreen) {
   });
 }
 document.getElementById("btnNewReport").addEventListener("click", openPicker);
+document.getElementById("btnUndoDelete").addEventListener("click", () => { const id = document.getElementById("btnUndoDelete").dataset.id; if (id) restoreDeleted(id); });
+document.getElementById("btnTrash").addEventListener("click", () => { const p = document.getElementById("trashPanel"); p.hidden = !p.hidden; });
 document.getElementById("btnPickerCancel").addEventListener("click", closePicker);
 document.getElementById("pickerOverlay").addEventListener("click", (e) => {
   // ignore the tail end of the tap that opened the picker (backdrop covers the button)

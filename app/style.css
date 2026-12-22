@@ -1141,3 +1141,29 @@ input:focus, select:focus, textarea:focus {
 .enc-sv img { height: 14mm; display: block; }
 .enc-spacer { flex: 1; }
 .enc-foot { display: flex; justify-content: space-between; border-top: 1px solid #88b6e0; padding-top: 4px; font-size: 12px; }
+
+/* ---- add/remove-row tables (grid blocks) ---- */
+.review-doc[data-fmt="A"] .ca-row.g-g { display: grid; }
+.review-doc[data-fmt="A"] .ca-row.g-g > * { padding: 4px 6.67px; min-width: 0; font-size: 13px; }
+.review-doc[data-fmt="A"] .ca-row.g-g > * p { margin: 0 0 2px; }
+.review-doc[data-fmt="A"] .ca-gh, .review-doc[data-fmt="A"] .ca-gr { border-top: 1px solid #c9ddf2; }
+.review-doc[data-fmt="A"] .ca-gh { background: #cfe2f3; font-weight: 700; }
+.review-doc[data-fmt="A"] .ca-gh > :nth-child(n+2), .review-doc[data-fmt="A"] .ca-gr > :nth-child(n+2) { border-left: 1px solid #c9ddf2; }
+.grid-scroll { overflow-x: auto; }
+.grid-table textarea { width: 100%; min-width: 90px; box-sizing: border-box; font: inherit; resize: vertical; }
+.grid-table th.grid-x, .grid-table td.grid-x { width: 34px; text-align: center; }
+.grid-del { border: 0; background: #fbe3e3; color: #b42318; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; }
+.grid-add { margin-top: 8px; padding: 8px 14px; border: 1px solid #88b6e0; background: #eaf3fb; border-radius: 8px; cursor: pointer; font-weight: 600; }
+.review-doc[data-fmt="A"] .ca-fig { text-align: center; padding: 8px 12px; }
+.review-doc[data-fmt="A"] .ca-fig img { max-width: 100%; max-height: 640px; }
+
+/* ---- recently deleted / undo delete ---- */
+#btnTrash { margin: 6px 0 10px; }
+.trash-panel { border: 1px solid var(--line, #d7dde5); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; background: #fafcff; }
+.trash-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #eef1f5; font-size: 14px; }
+.trash-row:last-child { border-bottom: 0; }
+.trash-row button, .undo-bar button { border: 1px solid #2563ab; background: #fff; color: #2563ab; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-weight: 600; }
+.undo-bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #1b1b6f; color: #fff; padding: 10px 14px; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.25); z-index: 50; display: flex; gap: 10px; align-items: center; max-width: 92vw; }
+.undo-bar[hidden], #btnTrash[hidden], .trash-panel[hidden] { display: none; }
+.home-actions { display: flex; gap: 10px; align-items: center; }
+#btnUndoDelete[hidden] { display: none; }

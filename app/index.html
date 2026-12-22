@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=61">
+<link rel="stylesheet" href="style.css?v=62">
 <script src="https://cdn.jsdelivr.net/npm/docx@9/dist/index.iife.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -40,10 +40,13 @@
 <main id="homeView" class="view">
   <div class="home-head">
     <h2>Your reports</h2>
-    <button class="btn primary" id="btnNewReport">+ New Report</button>
+    <div class="home-actions"><button class="btn" id="btnUndoDelete" hidden>↶ Undo delete</button><button class="btn primary" id="btnNewReport">+ New Report</button></div>
   </div>
+  <button class="btn" id="btnTrash" hidden>↶ Recently deleted</button>
+  <div id="trashPanel" class="trash-panel" hidden></div>
   <div id="historyGrid" class="history-grid"></div>
 </main>
+<div id="undoBar" class="undo-bar" hidden></div>
 
 <div id="grammarOverlay" class="picker-overlay" hidden>
   <div class="picker-sheet grammar-sheet">
@@ -105,8 +108,8 @@
 <input type="file" id="photoInput" accept="image/*" multiple hidden>
 <input type="file" id="fileInput" accept=".pdf,.doc,.docx,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
 
-<script src="templates.js?v=38"></script>
+<script src="templates.js?v=39"></script>
 <script src="clients.js?v=1"></script>
-<script src="app.js?v=108"></script>
+<script src="app.js?v=110"></script>
 </body>
 </html>
