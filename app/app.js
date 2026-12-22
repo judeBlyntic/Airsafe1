@@ -3350,7 +3350,9 @@ function swmsModel() {
     return { no: d(r[0]) ? String(n) : "", step: d(r[0]), haz: String(r[1] || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean), ctl: String(r[2] || "").split(/\r?\n/).filter(x => x.trim()) };
   });
   const dt = v => v ? fmtDate(v) : "";
-  return { f, rows, dateReviewed: dt(f.dateReviewed), dateApproved: dt(f.dateApproved), nextReview: dt(f.nextReview) };
+  const em = (((report.grids && report.grids.g2) || []).filter(r => r.some(c => d(c)))).map(r => r.map(c => String(c || "").split(/\r?\n/).filter(x => x.trim())));
+  const showEm = em.length && !(report.hiddenSections || []).includes("s3");
+  return { f, rows, em: showEm ? em : [], dateReviewed: dt(f.dateReviewed), dateApproved: dt(f.dateApproved), nextReview: dt(f.nextReview) };
 }
 function swmsLine(t) { const sub = /^\s*-\s+/.test(t); return { sub, text: t.replace(/^\s*-\s+/, "").trim() }; }
 function swmsFooterText(m) { return `AirSafe Environmental Solutions Ltd  |  ${m.f.reportNo || ""}  |  Next Review: ${m.nextReview || "                    "}`; }
@@ -3361,6 +3363,9 @@ function renderSwmsReview(doc) {
   const bl = (arr, hz) => arr.map(x => { const s = swmsLine(x); return s.text ? `<div class="${s.sub ? "sw-sub" : "sw-b"}">${esc(s.text)}</div>` : ""; }).join("");
   const stepRows = m.rows.map(r => `<tr><td class="sw-n">${r.no}</td><td>${v(r.step)}</td><td>${r.haz.map(h => `<div class="sw-b">${esc(h)}</div>`).join("")}</td><td>${bl(r.ctl)}</td></tr>`).join("");
   const sign = new Array(7).fill(`<tr><td></td><td></td><td></td><td></td></tr>`).join("");
+  const emHtml = m.em.length ? `<div class="sw-h2">Emergency Procedures</div><table class="sw-steps sw-em"><colgroup><col style="width:18%"><col style="width:31%"><col style="width:31%"><col style="width:20%"></colgroup>
+    <thead><tr><th>Emergency Scenario</th><th>Immediate Actions</th><th>Follow-Up Procedures</th><th>Additional Notes for Solo Workers</th></tr></thead>
+    <tbody>${m.em.map(r => `<tr><td><b>${esc(r[0].join(" "))}</b></td>${[1, 2, 3].map(i => `<td>${(r[i] || []).map(x => `<div class="sw-b">${esc(x.trim())}</div>`).join("")}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";
   doc.innerHTML = `<div id="pagesWrap"><div class="a4 sw-page">
     <div class="sw-head"><img src="header-logo.png" alt="AirSafe" width="150" height="100"><div class="sw-title">Safe Work Method Statement (SWMS)</div></div>
     <table class="sw-info"><colgroup>${new Array(12).fill('<col style="width:8.333%">').join("")}</colgroup>
@@ -3375,6 +3380,7 @@ function renderSwmsReview(doc) {
     <div class="sw-note">*Site-specific details to be added on site</div>
     <table class="sw-steps"><colgroup><col style="width:5%"><col style="width:19%"><col style="width:22%"><col style="width:54%"></colgroup>
     <thead><tr><th colspan="2">What are the task steps?</th><th>What are the hazards?</th><th>What are the control measures?</th></tr></thead><tbody>${stepRows}</tbody></table>
+    ${emHtml}
     <table class="sw-sign"><tr><td colspan="4" class="sw-ack">All persons involved in the task described by this SWMS must sign below to acknowledge:<div class="sw-b">That they have been consulted and briefed on the hazards and control measures detailed above</div><div class="sw-b">If the SWMS is not or cannot be adhered to, work must stop to re-assess the risks.</div></td></tr>
     <tr><th>Name</th><th>Company</th><th>Signature</th><th>Date</th></tr>${sign}</table>
     <div class="sw-foot">${esc(swmsFooterText(m))}</div></div></div>`;
@@ -3417,6 +3423,12 @@ async function buildSwmsDocx() {
       tc(r.haz.length ? r.haz.map(h => bullet(h)) : [par([])], cw[2]),
       tc(r.ctl.length ? r.ctl.map(x => { const s = swmsLine(x); return bullet(s.text, s.sub); }) : [par([])], cw[3])]))
   ] });
+  const ew = [18, 31, 31, 20];
+  const emTable = m.em.length ? new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: ew.map(x => Math.round(W * x / 100)), rows: [
+    row(["Emergency Scenario", "Immediate Actions", "Follow-Up Procedures", "Additional Notes for Solo Workers"].map((t, i) => tc([par([run(t, { bold: true, color: "FFFFFF" })])], ew[i], { fill: BLUE, va: VerticalAlign.CENTER })), { head: true }),
+    ...m.em.map(r => row([tc([par([run(r[0].join(" "), { bold: true })])], ew[0]), ...[1, 2, 3].map(i => tc((r[i] || []).length ? r[i].map(x => bullet(x.trim())) : [par([])], ew[i]))], { keep: true }))
+  ] }) : null;
+  const emHead = par([run("Emergency Procedures", { bold: true, size: 24, color: NAVY })], { before: 200, after: 100, keep: true });
   const sw = [28, 28, 28, 16];
   const sc = (t, i, o = {}) => tc([par([run(t, { bold: !!o.bold })])], sw[i], o);
   const sign = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: sw.map(x => Math.round(W * x / 100)), rows: [
@@ -3435,7 +3447,7 @@ async function buildSwmsDocx() {
     styles: { default: { document: { run: { font: FONT, size: 18 } } } },
     sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, right: 800, bottom: 1000, left: 800, header: 500, footer: 450 } } },
       headers: { default: hdr }, footers: { default: ftr },
-      children: [info, note, steps, par([], { before: 200, after: 0 }), sign] }]
+      children: [info, note, steps, ...(emTable ? [emHead, emTable] : []), par([], { before: 200, after: 0 }), sign] }]
   });
   return Packer.toBlob(doc);
 }

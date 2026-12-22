@@ -1303,3 +1303,4 @@ body.plain-tpl .review-doc[data-fmt="A"] .ca-toc b { font-weight: 400; min-width
 .sw-foot { margin-top: 18px; font-size: 10px; color: #1b1b6f; border-top: 1px solid #1b1b6f; padding-top: 5px; }
 .a4.sw-page th { background: #4472c4 !important; color: #fff !important; border-color: #7f7f7f !important; }
 .a4.sw-page .sw-ack { background: #f2f2f2; }
+.sw-h2 { font-size: 15px; font-weight: 700; color: #1b1b6f; margin: 18px 0 6px; }
