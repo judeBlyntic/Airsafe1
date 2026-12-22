@@ -2176,7 +2176,7 @@ function paginateA(queue, wrap, f) {
       // flowbox (Class B 5.0 / 6.0): only the heading and the first box must fit; later boxes may go on the next page
       let gaps = 0;
       for (let j = qi + 1; j < queue.length && !queue[j].matches(".ca-bar, .ca-app, .ca-gap3, [data-newpage]"); j++) {
-        if (el.dataset.splitfirst && group.length >= 6) break;   // long first box (a big checklist): heading + its first rows must fit, the rest may flow
+        if (el.dataset.splitfirst && group.filter(n => !n.classList.contains("ca-gap")).length >= 5) break;   // heading + at least 4 rows must fit   // long first box (a big checklist): heading + its first rows must fit, the rest may flow
         if (el.dataset.flowbox && queue[j].classList.contains("ca-gap") && ++gaps >= 2) break;
         group.push(queue[j]);
       }
