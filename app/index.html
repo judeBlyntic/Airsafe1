@@ -95,11 +95,10 @@
       <button class="btn primary" id="btnShare">📤 Share / Email with attachment</button>
       <button class="btn secondary" id="btnDownload">⬇️ Download Word file (.docx)</button>
       <button class="btn secondary" id="btnDownloadAttach" hidden>📎 Download attached files only</button>
-      <button class="btn secondary" id="btnMailto">✉️ Open email app</button>
       <button class="btn secondary" id="btnExportFile">💾 Save backup file (to restore later)</button>
       <button class="btn secondary" id="btnEmailFile">📲 Email report file to myself (open on my other device)</button>
     </div>
-    <p class="hint" id="shareHint">On a phone, “Share / Email with attachment” opens your email app with the Word file attached. On a PC, download the file first, then attach it in the email that opens.</p>
+    <p class="hint" id="shareHint">On a phone, “Share PDF to client” opens your email app with the PDF attached (wait until the button stops saying “Preparing”). On a PC, download the Word file, save it as a PDF in Word, then attach that in your email.</p>
     <div id="sendStatus" class="send-status" hidden></div>
   </div>
 </main>
@@ -113,6 +112,6 @@
 
 <script src="templates.js?v=54"></script>
 <script src="clients.js?v=1"></script>
-<script src="app.js?v=138"></script>
+<script src="app.js?v=139"></script>
 </body>
 </html>

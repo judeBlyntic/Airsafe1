@@ -4615,11 +4615,6 @@ function doShare(kind) {
 }
 document.getElementById("btnShare").addEventListener("click", () => doShare(IS_PHONE ? "pdf" : "docx"));
 
-document.getElementById("btnMailto").addEventListener("click", () => {
-  openMailto();
-  sendStatus("Email app opened. Remember to attach the downloaded Word file and any attached files.");
-});
-
 function openMailto() {
   const to = document.getElementById("emailTo").value.trim();
   const subject = encodeURIComponent(document.getElementById("emailSubject").value);
