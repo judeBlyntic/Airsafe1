@@ -4539,14 +4539,17 @@ function shareOpts(files) {
   return { files, title: document.getElementById("emailSubject").value, text: document.getElementById("emailBody").value };
 }
 function updateShareButtons() {
-  const main = document.getElementById("btnShare");
+  const main = document.getElementById("btnShare"), word = document.getElementById("btnShareWord");
   const ok = prebuilt.key === shareKey();
+  word.hidden = !IS_PHONE;
+  const wordTxt = ok && prebuilt.docx ? "📤 Share Word file (to myself, editable)" : "⏳ Preparing Word file…";
   if (IS_PHONE) {
     main.textContent = ok && prebuilt.pdf ? "📤 Share PDF to client (email)"
       : ok && prebuilt.err && !prebuilt.busy ? "📤 PDF failed — tap to retry"
       : "⏳ Preparing PDF… " + (prebuilt.pdfProgress || "");
+    word.textContent = wordTxt;
   } else {
-    main.textContent = ok && prebuilt.docx ? "📤 Share / Email with attachment" : "⏳ Preparing Word file… (a few seconds)";
+    main.textContent = ok && prebuilt.docx ? "📤 Share Word file (to myself, editable)" : "⏳ Preparing Word file… (a few seconds)";
   }
 }
 function prebuildShare() {
@@ -4559,16 +4562,16 @@ function prebuildShare() {
   (async () => {
     const mine = () => prebuilt.key === key;
     try {
-      if (IS_PHONE) {            // phone: clients only ever get the PDF (never the editable Word file)
+      const blob = await buildDocx();
+      if (!mine()) return;       // report changed meanwhile; a newer build runs
+      prebuilt.docx = [new File([blob], docxFileName(), { type: WORD_MIME }), ...attachedFiles()];
+      updateShareButtons();
+      if (!IS_PHONE) sendStatus("Word file is ready — tap “Share Word file”.");
+      if (IS_PHONE) {            // phone: the client button only ever shares the PDF (never the editable Word file)
         const pdf = await buildPdfFile((i, n) => { if (mine()) { prebuilt.pdfProgress = `(page ${i} of ${n})`; updateShareButtons(); } });
         if (!mine()) return;
         prebuilt.pdf = [pdf];
         sendStatus("PDF is ready (" + (pdf.size / 1048576).toFixed(1) + " MB) — tap “Share PDF to client”.");
-      } else {
-        const blob = await buildDocx();
-        if (!mine()) return;     // report changed meanwhile; a newer build runs
-        prebuilt.docx = [new File([blob], docxFileName(), { type: WORD_MIME }), ...attachedFiles()];
-        sendStatus("Word file is ready — tap “Share / Email with attachment”.");
       }
     } catch (e) {
       console.error(e);
@@ -4613,6 +4616,7 @@ function doShare(kind) {
     });
 }
 document.getElementById("btnShare").addEventListener("click", () => doShare(IS_PHONE ? "pdf" : "docx"));
+document.getElementById("btnShareWord").addEventListener("click", () => doShare("docx"));
 
 function openMailto() {
   const to = "";
