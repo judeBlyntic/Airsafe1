@@ -472,6 +472,7 @@ While AirSafe carries out the work to the best of our ability, AirSafe shall hav
    ========================================================================= */
 const TPL_FAILED = {
   id: "failed",
+  family: "record",
   tileName: "Failed Clearance Inspection Record",
   shortName: "Failed Clearance Inspection Record",
   subtitle: "Failed Clearance Record",
@@ -621,6 +622,7 @@ The asbestos removal area is not suitable for reoccupation or further works, and
    ========================================================================= */
 const TPL_DCU = {
   id: "dcu",
+  family: "record",
   tileName: "Mobile DCU Clearance Report",
   shortName: "Mobile DCU Clearance Certificate",
   subtitle: "Mobile DCU Clearance",
@@ -884,5 +886,73 @@ Please see (Appendix A) for photos of the in-situ material.` });
   return t;
 })();
 
-const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, classBU: TPL_CLASS_BU, failed: TPL_FAILED, dcu: TPL_DCU };
-const TEMPLATE_ORDER = ["classA", "classB", "classBU", "failed", "dcu"];
+
+/* =========================================================================
+   ENCLOSURE TEST (SMOKE TEST) CERTIFICATE
+   ========================================================================= */
+const TPL_ENCLOSURE = {
+  id: "enclosure",
+  family: "record",
+  tileName: "Enclosure Test Certificate",
+  shortName: "Enclosure Test Certificate",
+  subtitle: "Smoke test of the enclosure",
+  docTitle: "ENCLOSURE TEST CERTIFICATE",
+  fileLabel: "Enclosure_Test_Certificate",
+  accent: "#2563ab",
+  cover: {
+    fields: COMMON_COVER(false, false).map(f => f.key === "reportNo" ? Object.assign({}, f, { def: "AS-XXXX.XXX-R0X—V0.1-ETC" }) : f),
+    reportFields: ["dateOfIssue"]
+  },
+  sections: [
+    {
+      id: "s1", title: "1.0 PROJECT DETAILS",
+      blocks: [
+        { type: "field", key: "projectNumber", label: "1.1 Project Number" },
+        { type: "field", key: "siteAddress1", label: "1.2 Site Address" },
+        { type: "field", key: "client", label: "1.3 Client" },
+        { type: "field", key: "clientContact", label: "1.4 Client Contact" },
+        { type: "field", key: "removalContractor", label: "1.5 Removal Contractor" },
+        { type: "field", key: "supervisor", label: "1.6 Supervisor" },
+        { type: "field", key: "workArea", label: "1.7 Work Area" },
+        { type: "fieldpair", keys: ["smokeDate", "smokeTime"], labels: ["1.8 Date of Smoke Test", "Time of Smoke Test"], types: ["date", "time"] }
+      ]
+    },
+    {
+      id: "s2", splitFirst: true, title: "2.0 CHECKLIST",
+      blocks: [
+        { type: "table", key: "t20", title: "2.1 Visual Inspection", itemHeader: "Visual Inspection", verHeader: "Yes / No",
+          items: [
+            "Completed a visual inspection to verify the integrity of the enclosure construction and confirm the materials are suitable for the intended work.",
+            "Ensured that the smoke/fire detection system has been successfully isolated.",
+            "Verified the presence of a correctly sized and properly attached three-stage airlock.",
+            "Confirmed that the Negative Pressure Unit (NPU) is switched off.",
+            "Visually inspected and confirmed that the enclosure is adequately filled with smoke.",
+            "Conducted a thorough visual inspection of adjacent areas, voids, and floors (where accessible) to check for any smoke leaks.",
+            "Observed and confirmed the effective containment of smoke within the enclosure.",
+            "Verified that the Negative Pressure Unit(s) were turned on after completing the smoke leak test.",
+            "Confirmed that all smoke was cleared from the enclosure within 7.5 minutes, achieving the required eight air changes per hour (as per HSG 247, paragraph 6.47).",
+            "Documented the time taken to clear the enclosure of smoke." ],
+          verified: ["Yes", "Yes", "Yes", "Yes", "Yes", "Yes", "Yes", "Yes", "Yes", ""] },
+        { type: "sub", text: "2.2 Comments" },
+        { type: "text", key: "comments", rows: 3, def: "N/A" }
+      ]
+    },
+    {
+      id: "s3", title: "3.0 RESULT OF SMOKE TEST",
+      blocks: [
+        { type: "field", key: "smokeResult", label: "3.1 Result of Smoke Test", fieldType: "select", options: ["PASSED", "FAILED"], def: "PASSED" }
+      ]
+    },
+    {
+      id: "s4", title: "4.0 SIGN-OFF",
+      blocks: [
+        { type: "sub", text: "Assessor and Assessor License Number" },
+        { type: "sigtext", key: "assessorSign", rows: 2, def: "Ahmad Shendi\nLicensed Assessor - AA17040065" },
+        { type: "field", key: "signDate", label: "Date", fieldType: "date" }
+      ]
+    }
+  ]
+};
+
+const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, classBU: TPL_CLASS_BU, failed: TPL_FAILED, dcu: TPL_DCU, enclosure: TPL_ENCLOSURE };
+const TEMPLATE_ORDER = ["classA", "classB", "classBU", "failed", "dcu", "enclosure"];

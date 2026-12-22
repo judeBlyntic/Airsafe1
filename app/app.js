@@ -1803,6 +1803,7 @@ const CLASS_B_FLOW_RE = /AIRBORNE FIBRE MONITORING|GROUND SURFACE SOIL SAMPLING/
    Only when 3.0 is too long to share a page with 2.0 does 2.0 go under 1.0 and 3.0 start a new page. */
 const CLASS_B_PAIR_RE = /CLIENT INFORMATION/;
 let lastPairSplit = false;   // set by the last pagination: true = 3.0 was too long to sit with 2.0
+const isRecordTpl = () => tpl.family === "record";   // Failed, DCU, Enclosure and other short records
 const isClassBFam = () => tpl.id === "classB" || tpl.id === "classBU";
 const sitePlanId = () => (isClassBFam() ? "appD" : "appC");                 // site layout appendix
 const isLabCertSec = id => id === "appB" || (isClassBFam() && id === "appC");   // lab reports: blank border trimmed
@@ -1950,7 +1951,7 @@ function fmtTime12(t) {
 /* Failed / DCU: a small text paragraph that follows a table or field box (e.g. the monitoring
    statement under the results) never ends up alone on the next page: it travels with the box above. */
 function tieShortTextBoxes(model) {
-  if (tpl.id !== "failed" && tpl.id !== "dcu") return;
+  if (!isRecordTpl()) return;
   model.forEach(S => {
     const its = S.items || [];
     for (let i = 1; i < its.length; i++) {
@@ -1977,7 +1978,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || tpl.id === "failed" || tpl.id === "dcu", pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || isRecordTpl(), pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (tpl.id === "classB" && CLASS_B_FLOW_RE.test(sec.title)) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -2024,7 +2025,7 @@ function buildModelABase() {
         rows.push({ k: "th", cols: [b.itemHeader || "Item", b.verHeader || "Verified", "Comments"] });
         b.items.forEach((item, j) => {
           const r = (report.tables[b.key] || [])[j] || {};
-          const fd = tpl.id === "failed" || tpl.id === "dcu";   // Failed / DCU: Yes and No are coloured (green = good, red = bad)
+          const fd = isRecordTpl();   // Failed / DCU: Yes and No are coloured (green = good, red = bad)
           const vText = getVerifiedText(r.verified);
           const tone = fd && (vText === "Yes" || vText === "No") ? ((vText === "Yes") !== !!b.yesBad ? "good" : "bad") : "";
           rows.push({ k: "tr", cells: [item, vText, r.comments || ""], plain: !!b.verHeader && !fd, tone });   // Yes/No findings: "Yes" is not good news, no green
@@ -2040,10 +2041,10 @@ function buildModelABase() {
       it.rows.forEach((r, i, rows) => {
         const next = rows[i + 1];
         if (r.k === "bar" || r.k === "date" || r.k === "th") r.keep = true;
-        if (i === 0 && rows.length > 2 && (tpl.id === "failed" || tpl.id === "dcu")) r.keep = true;   // never a heading with a single row at the foot of a page
+        if (i === 0 && rows.length > 2 && isRecordTpl()) r.keep = true;   // never a heading with a single row at the foot of a page
         if (r.k === "p" && next && next.k === "th") r.keep = true;            // caption stays with its table
-        if (r.k === "tr" && next && next.k === "tr") r.keep = true;           // a table stays whole
-        if ((tpl.id === "failed" || tpl.id === "dcu") && next && next.k === "p" && !rows[i + 2] && rows.length > 3) r.keep = true;   // a closing paragraph never stands alone under a field list
+        if (r.k === "tr" && next && next.k === "tr" && !sec.splitFirst) r.keep = true;           // a table stays whole
+        if (isRecordTpl() && next && next.k === "p" && !rows[i + 2] && rows.length > 3) r.keep = true;   // a closing paragraph never stands alone under a field list
         if (next && next.k === "n" && !next.num) r.keep = true;               // Class B: stage sign-off rows stay with their table
         if (r.k === "p" && next && next.k === "p" && !(rows[i + 2] && rows[i + 2].k === "p") && !(it.sigAfter && i + 2 === rows.length)) r.keep = true;   // never leave one paragraph alone at the end
         if (r.k === "p") {
@@ -2122,7 +2123,7 @@ function caRowHtml(r, grid, bx, edge = "", pad = 1) {
 function caSectionHtml(S) {
   // 2.0 / 3.0 (flow) follow the previous section after a gap; the pager decides whether they fit.
   let h = S.flow
-    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-sid="${esc(S.id)}" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""}${S.pair ? ` data-pair="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
+    ? `<div class="ca-gap ca-gap3"></div><div class="ca-bar" data-sid="${esc(S.id)}" data-flow="1"${S.flowBox ? ` data-flowbox="1"` : ""}${S.sec && S.sec.splitFirst ? ` data-splitfirst="1"` : ""}${S.pair ? ` data-pair="1"` : ""} data-kwn="1">${esc(S.title)}</div>`
     : `<div class="ca-bar" data-newpage="1" data-kwn="1">${esc(S.title)}</div>`;
   S.items.forEach((it, i) => {
     if (it.type === "box") {
@@ -2175,6 +2176,7 @@ function paginateA(queue, wrap, f) {
       // flowbox (Class B 5.0 / 6.0): only the heading and the first box must fit; later boxes may go on the next page
       let gaps = 0;
       for (let j = qi + 1; j < queue.length && !queue[j].matches(".ca-bar, .ca-app, .ca-gap3, [data-newpage]"); j++) {
+        if (el.dataset.splitfirst && group.length >= 6) break;   // long first box (a big checklist): heading + its first rows must fit, the rest may flow
         if (el.dataset.flowbox && queue[j].classList.contains("ca-gap") && ++gaps >= 2) break;
         group.push(queue[j]);
       }
@@ -2844,7 +2846,7 @@ async function buildDocx() {
     /* A main section starts a new page, except 2.0 and 3.0 (flow): they follow 12pt below the
        previous section and are kept together, so Word moves them to a new page only when the
        whole section does not fit. Boxes sit 6.5pt apart. */
-    const out = first ? [] : [S.flow && !(S.startsPage && (tpl.id === "failed" || tpl.id === "dcu" || isClassBFam())) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
+    const out = first ? [] : [S.flow && !(S.startsPage && (isRecordTpl() || isClassBFam())) ? caSpacer(240, !!S.pairTail) : pageCarrier()];
     out.push(caHeadBar(S.title), caSpacer(130, true));
     const lastBox = S.items.reduce((a, it, i) => (it.type === "box" ? i : a), -1);
     S.items.forEach((it, i) => {
