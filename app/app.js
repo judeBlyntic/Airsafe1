@@ -97,7 +97,13 @@ async function renderTrash() {
     info.textContent = `${t ? t.tileName : "Report"}${r.fields && r.fields.siteAddress ? " — " + r.fields.siteAddress : ""} · deleted ${new Date(x.deletedAt).toLocaleDateString("en-NZ", { day: "numeric", month: "short" })}`;
     const b = document.createElement("button"); b.type = "button"; b.textContent = "Restore";
     b.addEventListener("click", () => restoreDeleted(x.id));
-    row.append(info, b); panel.appendChild(row);
+    const d = document.createElement("button"); d.type = "button"; d.textContent = "🗑 Delete for good"; d.className = "trash-kill";
+    d.addEventListener("click", async () => {
+      if (!confirm("Delete this report for good? It cannot be brought back.")) return;
+      await trashDelete(x.id); await renderTrash(); panel.hidden = !panel.children.length;
+    });
+    const acts = document.createElement("span"); acts.className = "trash-acts"; acts.append(b, d);
+    row.append(info, acts); panel.appendChild(row);
   });
 }
 

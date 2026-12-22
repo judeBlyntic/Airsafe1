@@ -1167,3 +1167,6 @@ input:focus, select:focus, textarea:focus {
 .undo-bar[hidden], #btnTrash[hidden], .trash-panel[hidden] { display: none; }
 .home-actions { display: flex; gap: 10px; align-items: center; }
 #btnUndoDelete[hidden] { display: none; }
+
+.trash-acts { display: flex; gap: 6px; flex-shrink: 0; }
+.trash-row button.trash-kill { border-color: #c0392b; color: #c0392b; }
