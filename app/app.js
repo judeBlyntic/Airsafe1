@@ -4456,7 +4456,11 @@ document.getElementById("btnShare").addEventListener("click", function () {
     btn.textContent = "📤 Share / Email with attachment";
     navigator.share(shareOpts(files)).then(
       () => sendStatus("Share sheet opened — choose your email app."),
-      err => { if (err.name !== "AbortError") sendStatus("Could not open the share sheet: " + err.message, true); });
+      async err => {
+        if (err.name === "AbortError") return;
+        await downloadAll(files);
+        sendStatus("Your phone wouldn’t open the share sheet for this file, so the Word file was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
+      });
     return;
   }
   withBusy(this, async () => {
@@ -4466,11 +4470,16 @@ document.getElementById("btnShare").addEventListener("click", function () {
     });
     const files = [file, ...attachedFiles()];
     if (navigator.canShare && navigator.canShare({ files })) {
-      let needTap = false;
+      let needTap = false, shareFailed = false;
       await navigator.share(shareOpts(files)).catch(err => {
         if (err.name === "NotAllowedError") needTap = true;      // too slow after the tap: ask for one more tap
-        else if (err.name !== "AbortError") throw err;
+        else if (err.name !== "AbortError") { shareFailed = true; }
       });
+      if (shareFailed) {
+        await downloadAll(files);
+        sendStatus("Your phone wouldn’t open the share sheet for this file, so the Word file was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
+        return;
+      }
       if (needTap) {
         pendingShareFiles = files;
         sendStatus("Word file is ready. Tap the Share button once more to open your email app.");
