@@ -862,7 +862,7 @@ Please see (Appendix A) for photos of the in-situ material.` });
 
   /* no soil-sampling section in this template: Notes becomes 6.0, Re-occupation 7.0 */
   t.sections = t.sections.filter(s => s.id !== "s6");
-  const s7 = sec("s7"); s7.id = "s6"; s7.title = "6.0 NOTES AND LIMITATIONS";
+  const s7 = sec("s7"); s7.id = "s6"; s7.title = "6.0 NOTES AND LIMITATIONS"; s7.splitFirst = true;   // starts under 5.3 only if its heading and the first few paragraphs fit
   blk(s7, "notesLimitations").def = ["All inspections are conducted in a professional manner, with due diligence and proper care. However, due to the incommensurate costs of potential damages or liability in relation to the cost of our consultancy services, AirSafe is unable to guarantee that all related ACMs and its associated hazard issues have been identified and/or addressed.",
     "This Clearance Certificate and any visual inspection mentioned are specifically limited to both visible and accessible above ground surfaces only.",
     "This Visual Clearance Inspection and Certificate is only for visible Asbestos containing materials within the areas inspected (see Section 3.6).",

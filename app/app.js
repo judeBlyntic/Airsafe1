@@ -1978,7 +1978,7 @@ function buildModelABase() {
   return getRenumberedSections().map((sec, si) => {
     // flow: 2.0 and 3.0 follow on the same page when the whole section fits there
     // Failed / DCU have many short sections: each follows on the same page when it fits
-    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || isRecordTpl(), pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title) && !(tpl.id === "classBU" && /SOIL/.test(sec.title))) };
+    const S = { id: sec.id, title: sec.title, isApp: sec.isApp, sec, items: [], flowBox: (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title)) || isRecordTpl(), pair: (isClassBFam() || tpl.id === "dcu") && CLASS_B_PAIR_RE.test(sec.title), flow: FIT_PAGE_RE.test(sec.title) || (!isCertTpl() && !/NOTES AND LIMITATIONS|DECLARATION/.test(sec.title)) || (isClassBFam() && CLASS_B_FLOW_RE.test(sec.title) && !(tpl.id === "classBU" && /SOIL/.test(sec.title))) || (tpl.id === "classBU" && /NOTES AND LIMITATIONS/.test(sec.title)) };
     if (sec.isApp) return S;
     let box = null, nextPage = false, tail = false;
     const open = grid => {
@@ -2355,7 +2355,7 @@ function renderReview() {
   // and Limitations must each stand alone on their own A4 page(s), separate from
   // whatever precedes or follows them.
   const soloSecIds = (tpl.id === "classA" || isClassBFam())
-    ? tpl.sections.filter(s => (tpl.id !== "classBU" && s.title.includes("AIRBORNE FIBRE MONITORING")) || s.title.includes("NOTES AND LIMITATIONS")).map(s => s.id)
+    ? tpl.sections.filter(s => (tpl.id !== "classBU" && s.title.includes("AIRBORNE FIBRE MONITORING")) || (tpl.id !== "classBU" && s.title.includes("NOTES AND LIMITATIONS"))).map(s => s.id)
     : [];
   let soloPending = false;
 
