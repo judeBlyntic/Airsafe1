@@ -1402,7 +1402,8 @@ function renderBlock(b) {
           const ta = document.createElement("textarea");
           ta.rows = 2; ta.spellcheck = true; ta.lang = "en";
           ta.value = row[ci] || "";
-          ta.addEventListener("input", () => { pushHistory(); row[ci] = ta.value; scheduleSave(); });
+          if (b.tall) { ta.rows = 4; requestAnimationFrame(() => autoGrow(ta)); if (taResizeObserver) taResizeObserver.observe(ta); }
+          ta.addEventListener("input", () => { pushHistory(); row[ci] = ta.value; if (b.tall) autoGrow(ta); scheduleSave(); });
           td.appendChild(ta); tr.appendChild(td);
         });
         const tdx = document.createElement("td");
@@ -2678,6 +2679,7 @@ function renderReview() {
   if (tpl.layout === "enclosure") { renderEnclosureReview(doc, f); return; }
   if (tpl.layout === "letter") { renderLetterReview(doc, f); return; }
   if (tpl.layout === "f5a") { renderF5aReview(doc); return; }
+  if (tpl.layout === "swms") { renderSwmsReview(doc); return; }
 
   doc.style.setProperty("--accent", tpl.accent);
   doc.dataset.tpl = tpl.id;
@@ -3336,6 +3338,106 @@ async function buildF5aDocx() {
   return Packer.toBlob(doc);
 }
 
+
+/* ================= SWMS (Safe Work Method Statement) ================= */
+function swmsModel() {
+  const f = report.fields, d = v => String(v || "").trim();
+  let n = 0;
+  const rows = ((report.grids && report.grids.g1) || []).filter(r => r.some(c => d(c))).map(r => {
+    if (d(r[0])) n++;
+    return { no: d(r[0]) ? String(n) : "", step: d(r[0]), haz: String(r[1] || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean), ctl: String(r[2] || "").split(/\r?\n/).filter(x => x.trim()) };
+  });
+  const dt = v => v ? fmtDate(v) : "";
+  return { f, rows, dateReviewed: dt(f.dateReviewed), dateApproved: dt(f.dateApproved), nextReview: dt(f.nextReview) };
+}
+function swmsLine(t) { const sub = /^\s*-\s+/.test(t); return { sub, text: t.replace(/^\s*-\s+/, "").trim() }; }
+function swmsFooterText(m) { return `AirSafe Environmental Solutions Ltd  |  ${m.f.reportNo || ""}  |  Next Review: ${m.nextReview || "                    "}`; }
+function renderSwmsReview(doc) {
+  const m = swmsModel(), f = m.f, v = t => esc(String(t || ""));
+  doc.dataset.tpl = tpl.id; doc.dataset.fmt = "";
+  const L = (t, span) => `<td class="sw-l" colspan="${span}">${t}</td>`;
+  const bl = (arr, hz) => arr.map(x => { const s = swmsLine(x); return s.text ? `<div class="${s.sub ? "sw-sub" : "sw-b"}">${esc(s.text)}</div>` : ""; }).join("");
+  const stepRows = m.rows.map(r => `<tr><td class="sw-n">${r.no}</td><td>${v(r.step)}</td><td>${r.haz.map(h => `<div class="sw-b">${esc(h)}</div>`).join("")}</td><td>${bl(r.ctl)}</td></tr>`).join("");
+  const sign = new Array(7).fill(`<tr><td></td><td></td><td></td><td></td></tr>`).join("");
+  doc.innerHTML = `<div id="pagesWrap"><div class="a4 sw-page">
+    <div class="sw-head"><img src="header-logo.png" alt="AirSafe" width="150" height="100"><div class="sw-title">Safe Work Method Statement (SWMS)</div></div>
+    <table class="sw-info"><colgroup>${new Array(12).fill('<col style="width:8.333%">').join("")}</colgroup>
+    <tr>${L("<b>TASK:</b> " + v(f.task), 9)}${L("<b>SWMS No.:</b> " + v(f.reportNo), 3)}</tr>
+    <tr>${L("<b>Reviewer:</b> " + v(f.reviewer), 3)}${L("<b>Date reviewed:</b> " + v(m.dateReviewed), 3)}${L("<b>Approver:</b> " + v(f.approver), 3)}${L("<b>Date approved:</b> " + v(m.dateApproved), 3)}</tr>
+    <tr>${L("<b>Permit(s) to work required?</b> " + (f.permit === "Yes" ? "☒ Yes ☐ No" : "☐ Yes ☒ No") + "<br><b>Details:</b> " + v(f.permitDetails), 6)}${L("<b>Field equipment including signage / barriers:</b> " + v(f.equipment), 6)}</tr>
+    <tr>${L("<b>High Risk Construction Work?</b> <i>(if applicable, specify type(s) as per WHS / OHS Regulations)</i>: " + v(f.highRisk), 12)}</tr>
+    <tr>${L("<b>Personal Protective Equipment</b> <i>(select and detail)</i>: " + v(f.ppe), 12)}</tr>
+    <tr>${L("<b>*Site address:</b> " + v(f.siteAddress), 6)}${L("<b>*Project:</b> " + v(f.project), 3)}${L("<b>*Project number:</b> " + v(f.projectNo), 3)}</tr>
+    <tr>${L("<b>*Person responsible for ensuring compliance with SWMS:</b> " + v(f.complyBy), 12)}</tr>
+    <tr>${L("<b>*Person responsible for on-site reviews of the SWMS:</b> " + v(f.reviewBy), 12)}</tr></table>
+    <div class="sw-note">*Site-specific details to be added on site</div>
+    <table class="sw-steps"><colgroup><col style="width:5%"><col style="width:19%"><col style="width:22%"><col style="width:54%"></colgroup>
+    <thead><tr><th colspan="2">What are the task steps?</th><th>What are the hazards?</th><th>What are the control measures?</th></tr></thead><tbody>${stepRows}</tbody></table>
+    <table class="sw-sign"><tr><td colspan="4" class="sw-ack">All persons involved in the task described by this SWMS must sign below to acknowledge:<div class="sw-b">That they have been consulted and briefed on the hazards and control measures detailed above</div><div class="sw-b">If the SWMS is not or cannot be adhered to, work must stop to re-assess the risks.</div></td></tr>
+    <tr><th>Name</th><th>Company</th><th>Signature</th><th>Date</th></tr>${sign}</table>
+    <div class="sw-foot">${esc(swmsFooterText(m))}</div></div></div>`;
+  fitReviewScale();
+}
+async function buildSwmsDocx() {
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, AlignmentType, BorderStyle, WidthType, ShadingType, VerticalAlign, Header, Footer, PageNumber, TabStopType } = docx;
+  const m = swmsModel(), f = m.f;
+  const FONT = "Arial", NAVY = "1B1B6F", BLUE = "4472C4", GREY = "F2F2F2", W = 11906 - 1600;
+  const logo = await fetch("header-logo.png").then(r => r.arrayBuffer()).catch(() => null);
+  const ln = { style: BorderStyle.SINGLE, size: 4, color: "7F7F7F" };
+  const BX = { top: ln, bottom: ln, left: ln, right: ln };
+  const run = (t, o = {}) => new TextRun({ text: t, font: FONT, size: o.size || 18, bold: !!o.bold, italics: !!o.it, color: o.color });
+  const par = (kids, o = {}) => new Paragraph({ alignment: o.align, indent: o.indent, tabStops: o.tabs, keepNext: !!o.keep, spacing: { before: o.before || 40, after: o.after == null ? 40 : o.after, line: 240, lineRule: "auto" }, children: kids });
+  const bullet = (t, sub) => par([run((sub ? "–" : "•") + "\t" + t)], { indent: { left: sub ? 560 : 280, hanging: 280 }, tabs: [{ type: TabStopType.LEFT, position: sub ? 560 : 280 }], before: 20, after: 20 });
+  const tc = (kids, w, o = {}) => new TableCell({ width: { size: Math.round(W * w / 100), type: WidthType.DXA }, columnSpan: o.span, borders: BX, verticalAlign: o.va || VerticalAlign.TOP,
+    margins: { top: 40, bottom: 40, left: 90, right: 90 }, shading: o.fill ? { type: ShadingType.CLEAR, color: "auto", fill: o.fill } : undefined, children: kids });
+  const lv = (label, value, w, span) => tc([par([run(label, { bold: true }), run(value ? " " + value : "")])], w, { span, fill: GREY });
+  const lvx = (parts, w, span) => tc([par(parts)], w, { span, fill: GREY });
+  const row = (cells, o = {}) => new TableRow({ cantSplit: !!o.keep, tableHeader: !!o.head, children: cells });
+  const u = 100 / 12, wd = n => u * n;
+  const permit = f.permit === "Yes" ? "☒ Yes   ☐ No" : "☐ Yes   ☒ No";
+  const info = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: new Array(12).fill(Math.round(W / 12)), rows: [
+    row([lv("TASK:", f.task, wd(9), 9), lv("SWMS No.:", f.reportNo, wd(3), 3)], { keep: true }),
+    row([lv("Reviewer:", f.reviewer, wd(3), 3), lv("Date reviewed:", m.dateReviewed, wd(3), 3), lv("Approver:", f.approver, wd(3), 3), lv("Date approved:", m.dateApproved, wd(3), 3)], { keep: true }),
+    row([tc([par([run("Permit(s) to work required? ", { bold: true }), run(permit)]), par([run("Details: ", { bold: true }), run(f.permitDetails || "")])], wd(6), { span: 6, fill: GREY }),
+         lv("Field equipment including signage / barriers:", f.equipment, wd(6), 6)], { keep: true }),
+    row([lvx([run("High Risk Construction Work? ", { bold: true }), run("(if applicable, specify type(s) as per WHS / OHS Regulations): ", { it: true }), run(f.highRisk || "")], 100, 12)], { keep: true }),
+    row([lvx([run("Personal Protective Equipment ", { bold: true }), run("(select and detail): ", { it: true }), run(f.ppe || "")], 100, 12)], { keep: true }),
+    row([lv("*Site address:", f.siteAddress, wd(6), 6), lv("*Project:", f.project, wd(3), 3), lv("*Project number:", f.projectNo, wd(3), 3)], { keep: true }),
+    row([lv("*Person responsible for ensuring compliance with SWMS:", f.complyBy, 100, 12)], { keep: true }),
+    row([lv("*Person responsible for on-site reviews of the SWMS:", f.reviewBy, 100, 12)], { keep: true })
+  ] });
+  const cw = [5, 19, 22, 54];
+  const hd = (t, i, span) => tc([par([run(t, { bold: true, color: "FFFFFF" })])], cw[i], { span, fill: BLUE, va: VerticalAlign.CENTER });
+  const steps = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: cw.map(x => Math.round(W * x / 100)), rows: [
+    row([hd("What are the task steps?", 0, 2), hd("What are the hazards?", 2), hd("What are the control measures?", 3)], { head: true }),
+    ...m.rows.map(r => row([
+      tc([par([run(r.no, { bold: true })])], cw[0]), tc([par([run(r.step)])], cw[1]),
+      tc(r.haz.length ? r.haz.map(h => bullet(h)) : [par([])], cw[2]),
+      tc(r.ctl.length ? r.ctl.map(x => { const s = swmsLine(x); return bullet(s.text, s.sub); }) : [par([])], cw[3])]))
+  ] });
+  const sw = [28, 28, 28, 16];
+  const sc = (t, i, o = {}) => tc([par([run(t, { bold: !!o.bold })])], sw[i], o);
+  const sign = new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: sw.map(x => Math.round(W * x / 100)), rows: [
+    row([tc([par([run("All persons involved in the task described by this SWMS must sign below to acknowledge:", {})], { keep: true }),
+      bullet("That they have been consulted and briefed on the hazards and control measures detailed above"), bullet("If the SWMS is not or cannot be adhered to, work must stop to re-assess the risks.")], 100, { span: 4, fill: GREY })], { keep: true }),
+    row(["Name", "Company", "Signature", "Date"].map((t, i) => tc([par([run(t, { bold: true, color: "FFFFFF" })])], sw[i], { fill: BLUE })), { keep: true }),
+    ...new Array(7).fill(0).map(() => row(sw.map((w, i) => tc([par([run(" ")], { before: 110, after: 110 })], w)), { keep: true }))
+  ] });
+  const hdr = new Header({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: W }], spacing: { after: 120 }, children: [
+    ...(logo ? [new ImageRun({ type: "png", data: logo, transformation: { width: 90, height: 60 }, altText: { title: "AirSafe", description: "AirSafe logo", name: "logo" } })] : []),
+    new TextRun({ text: "\tSafe Work Method Statement (SWMS)", font: FONT, size: 28, bold: true, color: NAVY })] })] });
+  const ftr = new Footer({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: W }], children: [
+    run(swmsFooterText(m), { size: 16, color: NAVY }), new TextRun({ children: ["\tPage ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES], font: FONT, size: 16, bold: true, color: NAVY })] })] });
+  const note = par([run("*Site-specific details to be added on site", { size: 16 })], { before: 20, after: 140 });
+  const doc = new Document({
+    styles: { default: { document: { run: { font: FONT, size: 18 } } } },
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, right: 800, bottom: 1000, left: 800, header: 500, footer: 450 } } },
+      headers: { default: hdr }, footers: { default: ftr },
+      children: [info, note, steps, par([], { before: 200, after: 0 }), sign] }]
+  });
+  return Packer.toBlob(doc);
+}
+
 /* ================= DOCX export ================= */
 
 /* Class A uses the original Word template's font; the other reports keep Arial. */
@@ -3345,6 +3447,7 @@ async function buildDocx() {
   if (tpl.layout === "enclosure") return buildEnclosureDocx();
   if (tpl.layout === "letter") return buildLetterDocx();
   if (tpl.layout === "f5a") return buildF5aDocx();
+  if (tpl.layout === "swms") return buildSwmsDocx();
   const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
           ImageRun, AlignmentType, BorderStyle, WidthType, ShadingType, HeadingLevel,
           Header, Footer, PageNumber, PageBreak, TabStopType } = docx;

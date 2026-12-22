@@ -1283,3 +1283,23 @@ body.plain-tpl .review-doc[data-fmt="A"] .ca-toc b { font-weight: 400; min-width
 .a4.f5-page .f5-com .f5-l { border-bottom-color: transparent !important; }
 .a4.f5-page .f5-com .f5-cm { border-top-color: transparent !important; border-bottom-color: transparent !important; }
 .a4.f5-page .f5-com .f5-cm2 { border-top-color: transparent !important; }
+
+/* SWMS (AirSafe style) */
+.a4.sw-page { width: 794px; height: auto; min-height: 1123px; padding: 44px 48px; box-sizing: border-box; font-family: Arial, sans-serif; font-size: 11.5px; color: #111; background: #fff; }
+.sw-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.sw-title { font-size: 20px; font-weight: 700; color: #1b1b6f; }
+.sw-page table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.sw-page td, .sw-page th { border: 1px solid #7f7f7f; padding: 5px 7px; vertical-align: top; overflow-wrap: anywhere; }
+.sw-page th { background: #4472c4; color: #fff; text-align: left; }
+.sw-l, .sw-ack { background: #f2f2f2; }
+.sw-note { font-size: 10px; margin: 3px 0 10px; }
+.sw-n { font-weight: 700; }
+.sw-b, .sw-sub { position: relative; padding-left: 14px; margin: 2px 0; }
+.sw-b::before { content: "•"; position: absolute; left: 3px; }
+.sw-sub { padding-left: 30px; }
+.sw-sub::before { content: "–"; position: absolute; left: 18px; }
+.sw-sign { margin-top: 16px; }
+.sw-sign tbody tr td { height: 30px; }
+.sw-foot { margin-top: 18px; font-size: 10px; color: #1b1b6f; border-top: 1px solid #1b1b6f; padding-top: 5px; }
+.a4.sw-page th { background: #4472c4 !important; color: #fff !important; border-color: #7f7f7f !important; }
+.a4.sw-page .sw-ack { background: #f2f2f2; }
