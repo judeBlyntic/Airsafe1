@@ -4448,49 +4448,145 @@ document.getElementById("btnDownloadAttach").addEventListener("click", function 
   });
 });
 
-/* Share with the client: the Word file is built IN ADVANCE (when the Send tab opens), so the share sheet can
-   open instantly on the tap. Phones only allow the share sheet within a moment of a tap, and building the
-   Word file takes a few seconds. */
-const SHARE_LABEL = "📤 Share / Email with attachment";
-let prebuilt = { key: null, files: null, building: false };
+/* ---- PDF made from the Review pages (used for sharing from a phone) ---- */
+function loadScriptOnce(url) {
+  return new Promise((res, rej) => {
+    const el = document.createElement("script");
+    el.src = url; el.onload = res; el.onerror = () => rej(new Error("could not load a PDF helper — check your internet connection"));
+    document.head.appendChild(el);
+  });
+}
+async function ensurePdfLibs() {
+  if (!window.html2canvas) await loadScriptOnce("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js");
+  if (!(window.jspdf && window.jspdf.jsPDF)) await loadScriptOnce("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js");
+}
+function pdfFileName() { return docxFileName().replace(/\.docx$/i, ".pdf"); }
+async function buildPdfFile(onProgress) {
+  await ensurePdfLibs();
+  const rv = document.getElementById("reviewView");
+  const doc = document.getElementById("reviewDoc");
+  const keep = { cls: rv.className, css: rv.style.cssText };
+  const scroll = window.scrollY;
+  try {
+    // show the Review pages off-screen at full size (so page breaks measure correctly), then build them
+    rv.classList.add("active");
+    rv.style.cssText = "display:block;position:fixed;left:-20000px;top:0;width:1200px;padding:0;";
+    document.body.classList.add("pdf-capture");
+    renderReview();
+    const wrap = doc.querySelector("#pagesWrap");
+    if (wrap) { wrap.style.transform = ""; }
+    doc.style.height = "";
+    await new Promise(r => setTimeout(r, 300));              // let images/layout settle
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+    const pages = Array.from(doc.querySelectorAll(".a4"));
+    if (!pages.length) throw new Error("no pages to put in the PDF");
+    const { jsPDF } = window.jspdf;
+    let pdf = null;
+    for (let i = 0; i < pages.length; i++) {
+      if (onProgress) onProgress(i + 1, pages.length);
+      const el = pages[i];
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const landscape = w > h;
+      const canvas = await window.html2canvas(el, { scale: 1.6, useCORS: true, backgroundColor: "#ffffff", logging: false });
+      const pw = landscape ? 297 : 210, ph = landscape ? 210 : 297;
+      // a page taller than A4 (e.g. the SWMS forms in Review) is cut into A4-sized pages, cutting between table rows
+      const sliceH = Math.round(canvas.width * ph / pw);
+      const k = canvas.height / h;                              // canvas pixels per page pixel
+      const elTop = el.getBoundingClientRect().top;
+      const breaks = Array.from(el.querySelectorAll("tr")).filter(tr => !tr.parentElement.closest("tr"))
+        .map(tr => Math.round((tr.getBoundingClientRect().bottom - elTop) * k)).sort((x, y) => x - y);
+      let y = 0;
+      while (y < canvas.height - 2) {
+        let end = canvas.height;
+        if (canvas.height - y > sliceH * ((landscape && pages.length === 1) ? 1.5 : 1.06)) {   // one-page landscape forms are shrunk to fit
+          end = y + sliceH;
+          const ok = breaks.filter(v => v > y + sliceH * 0.5 && v <= y + sliceH);
+          if (ok.length) end = ok[ok.length - 1];
+        }
+        const part = document.createElement("canvas");
+        part.width = canvas.width; part.height = end - y;
+        const ctx = part.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, part.width, part.height);
+        ctx.drawImage(canvas, 0, y, part.width, part.height, 0, 0, part.width, part.height);
+        const img = part.toDataURL("image/jpeg", 0.82);
+        if (!pdf) pdf = new jsPDF({ orientation: landscape ? "l" : "p", unit: "mm", format: "a4", compress: true });
+        else pdf.addPage("a4", landscape ? "l" : "p");
+        let mmW = pw, mmH = part.height * pw / part.width;
+        if (mmH > ph) { mmW = mmW * ph / mmH; mmH = ph; }       // slightly too tall: shrink a little to fit the page
+        pdf.addImage(img, "JPEG", 0, 0, mmW, mmH, undefined, "FAST");
+        part.width = part.height = 0;
+        y = end;
+      }
+      canvas.width = canvas.height = 0;                       // free memory on phones
+      await new Promise(r => setTimeout(r, 0));
+    }
+    return new File([pdf.output("blob")], pdfFileName(), { type: "application/pdf" });
+  } finally {
+    document.body.classList.remove("pdf-capture");
+    rv.className = keep.cls; rv.style.cssText = keep.css;
+    if (document.getElementById("pagesWrap") && rv.classList.contains("active")) fitReviewScale();
+    window.scrollTo({ top: scroll });
+  }
+}
+
+/* Share with the client: files are built IN ADVANCE (when the Send tab opens), so the share sheet can open
+   instantly on the tap. Phones only allow the share sheet within a moment of a tap, and building takes seconds.
+   On a phone the main button shares a PDF; the Word file is a second button. On a PC the main button shares Word. */
+const IS_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
+const WORD_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+let prebuilt = { key: null, docx: null, pdf: null, busy: false, pdfProgress: "", err: "" };
 function shareKey() { return report ? report.id + ":" + report.updatedAt : null; }
 function shareOpts(files) {
   return { files, title: document.getElementById("emailSubject").value, text: document.getElementById("emailBody").value };
 }
-function setShareBtn(text, busy) {
-  const b = document.getElementById("btnShare");
-  b.textContent = text; b.classList.toggle("is-busy", !!busy);
+function updateShareButtons() {
+  const main = document.getElementById("btnShare");
+  const ok = prebuilt.key === shareKey();
+  if (IS_PHONE) {
+    main.textContent = ok && prebuilt.pdf ? "📤 Share PDF to client (email)"
+      : ok && prebuilt.err && !prebuilt.busy ? "📤 PDF failed — tap to retry"
+      : "⏳ Preparing PDF… " + (prebuilt.pdfProgress || "");
+  } else {
+    main.textContent = ok && prebuilt.docx ? "📤 Share / Email with attachment" : "⏳ Preparing Word file… (a few seconds)";
+  }
 }
 function prebuildShare() {
   if (!report) return;
-  if (savePending) { clearTimeout(saveTimer); saveNow(); }      // make sure the latest edits are in the file
+  if (savePending) { clearTimeout(saveTimer); saveNow(); }      // make sure the latest edits are in the files
   const key = shareKey();
-  if (prebuilt.key === key && (prebuilt.files || prebuilt.building)) return;
-  prebuilt = { key, files: null, building: true };
-  setShareBtn("⏳ Preparing Word file… (a few seconds)", true);
+  if (prebuilt.key === key && (prebuilt.busy || prebuilt.docx || prebuilt.pdf)) { updateShareButtons(); return; }
+  prebuilt = { key, docx: null, pdf: null, busy: true, pdfProgress: "", err: "" };
+  updateShareButtons();
   (async () => {
+    const mine = () => prebuilt.key === key;
     try {
-      const blob = await buildDocx();
-      const file = new File([blob], docxFileName(), { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
-      if (prebuilt.key !== key) return;                        // report changed meanwhile; a newer build runs
-      prebuilt = { key, files: [file, ...attachedFiles()], building: false };
-      setShareBtn(SHARE_LABEL, false);
-      sendStatus("Word file is ready — tap “Share / Email with attachment”.");
+      if (IS_PHONE) {            // phone: clients only ever get the PDF (never the editable Word file)
+        const pdf = await buildPdfFile((i, n) => { if (mine()) { prebuilt.pdfProgress = `(page ${i} of ${n})`; updateShareButtons(); } });
+        if (!mine()) return;
+        prebuilt.pdf = [pdf];
+        sendStatus("PDF is ready (" + (pdf.size / 1048576).toFixed(1) + " MB) — tap “Share PDF to client”.");
+      } else {
+        const blob = await buildDocx();
+        if (!mine()) return;     // report changed meanwhile; a newer build runs
+        prebuilt.docx = [new File([blob], docxFileName(), { type: WORD_MIME }), ...attachedFiles()];
+        sendStatus("Word file is ready — tap “Share / Email with attachment”.");
+      }
     } catch (e) {
       console.error(e);
-      if (prebuilt.key === key) prebuilt = { key: null, files: null, building: false };
-      setShareBtn(SHARE_LABEL, false);
-      sendStatus("Something went wrong preparing the Word file: " + e.message, true);
+      if (mine()) prebuilt.err = e.message;
+      sendStatus("Couldn’t prepare the file: " + e.message, true);
+    } finally {
+      if (mine()) { prebuilt.busy = false; updateShareButtons(); }
     }
   })();
 }
-document.getElementById("btnShare").addEventListener("click", function () {
+function doShare(kind) {
   if (!report) return;
-  // Browsers with no file sharing: download the files and open the email app, as before.
+  // Browsers with no file sharing: download the Word file and open the email app, as before.
   if (!(navigator.canShare && navigator.share)) {
-    withBusy(this, async () => {
+    withBusy(document.getElementById("btnShare"), async () => {
       const blob = await buildDocx();
-      const files = [new File([blob], docxFileName(), { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), ...attachedFiles()];
+      const files = [new File([blob], docxFileName(), { type: WORD_MIME }), ...attachedFiles()];
       await downloadAll(files);
       openMailto();
       sendStatus(`Sharing with attachments isn’t supported in this browser, so the Word file${files.length > 1 ? " and attached files were" : " was"} downloaded and your email app was opened. Attach the downloaded file${files.length > 1 ? "s" : ""} to the email.`);
@@ -4498,14 +4594,15 @@ document.getElementById("btnShare").addEventListener("click", function () {
     return;
   }
   const stale = prebuilt.key !== shareKey();
-  if (stale || !prebuilt.files) {                              // not ready yet: start/continue building, no share this tap
-    if (stale) prebuildShare();
-    sendStatus("Still preparing the Word file — wait for the button to say Share, then tap it.");
+  if (stale) prebuildShare();
+  const files = stale ? null : prebuilt[kind];
+  if (!files) {                                                // not ready yet: no share this tap
+    if (!stale && prebuilt.err && !prebuilt.busy) { prebuilt.key = null; prebuildShare(); sendStatus("Trying to prepare the file again…"); }
+    else sendStatus("Still preparing the file — wait for the button to say Share, then tap it.");
     return;
   }
-  const files = prebuilt.files;
   if (!navigator.canShare({ files })) {
-    downloadAll(files).then(() => sendStatus("Your browser can’t share this file directly, so the Word file was SAVED to your Downloads. Attach it from there.", true));
+    downloadAll(files).then(() => sendStatus("Your browser can’t share this file directly, so it was SAVED to your Downloads. Attach it from there.", true));
     return;
   }
   navigator.share(shareOpts(files)).then(
@@ -4513,9 +4610,10 @@ document.getElementById("btnShare").addEventListener("click", function () {
     async err => {
       if (err.name === "AbortError") return;
       await downloadAll(files);
-      sendStatus("Your phone wouldn’t open the share sheet for this file, so the Word file was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
+      sendStatus("Your phone wouldn’t open the share sheet for this file, so it was SAVED to your Downloads instead. Open your email app, start a new email to the client and attach it from Downloads.", true);
     });
-});
+}
+document.getElementById("btnShare").addEventListener("click", () => doShare(IS_PHONE ? "pdf" : "docx"));
 
 document.getElementById("btnMailto").addEventListener("click", () => {
   openMailto();
