@@ -3842,3 +3842,24 @@ document.getElementById("btnReset").addEventListener("click", () => {
   await renderHome();
   showView("home");
 })();
+
+
+/* ---- Import a report file (.json) back into the app ---- */
+document.getElementById("btnImport").addEventListener("click", () => document.getElementById("importInput").click());
+document.getElementById("importInput").addEventListener("change", async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const r = JSON.parse(await file.text());
+    if (!r || !TEMPLATES[r.templateId] || !r.fields) throw new Error("This is not an AirSafe report file.");
+    const all = await dbGetAll();
+    if (all.some(x => x.id === r.id)) r.id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    r.updatedAt = Date.now();
+    await dbPut(hydrate(r));
+    await renderHome();
+    alert("Report imported. It is on your home screen now.");
+  } catch (err) {
+    alert("Could not import: " + err.message);
+  }
+});
