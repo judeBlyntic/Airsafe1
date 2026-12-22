@@ -1088,5 +1088,81 @@ const TPL_ACM = (() => {
   };
 })();
 
-const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, classBU: TPL_CLASS_BU, failed: TPL_FAILED, dcu: TPL_DCU, enclosure: TPL_ENCLOSURE, acm: TPL_ACM };
-const TEMPLATE_ORDER = ["classA", "classB", "classBU", "failed", "dcu", "enclosure", "acm"];
+
+/* =========================================================================
+   LETTER OF ADVICE (recommendations letter): a letter on AirSafe letterhead, not a boxed report.
+   ========================================================================= */
+const TPL_LOA = (() => {
+  const T = (key, rows, def) => ({ type: "text", key, rows, def: def || "" });
+  return {
+    id: "loa",
+    family: "letter",
+    layout: "letter",             // own plain letter layout (letterhead background), not the report layout
+    tileName: "Letter of Advice",
+    shortName: "Letter of Advice",
+    subtitle: "Recommendations letter",
+    docTitle: "Letter of Advice",
+    fileLabel: "Letter_of_Advice",
+    accent: "#2563ab",
+    cover: {
+      fields: [
+        { key: "dateOfIssue", label: "Date of letter", type: "date" },
+        { key: "reportNo", label: "Reference", type: "text", def: "AS-19XXX.XXX-RL-L0X" },
+        { key: "siteAddress", label: "Site Address (for the subject line)", type: "text" }
+      ],
+      reportFields: []
+    },
+    sections: [
+      { id: "s1", title: "ADDRESSEE", blocks: [
+        { type: "field", key: "recipientName", label: "Contact person (letter is addressed to)" },
+        T("recipientAddress", 3),
+        { type: "field", key: "attention", label: "Attention" },
+        { type: "field", key: "dearName", label: "Dear (name used in the greeting)" },
+        { type: "field", key: "subjectReason", label: "Subject line: reason of works / letter" }
+      ] },
+      { id: "s2", title: "OPENING", blocks: [
+        { type: "field", key: "contact", label: "Client contact person" },
+        { type: "field", key: "clientCompany", label: "Company / client name" },
+        { type: "field", key: "inspectionDate", label: "Site inspection date", fieldType: "date" },
+        { type: "sub", text: "Reason for the letter (completes: “…over the phone it was understood that …”)" },
+        T("reason", 4),
+        { type: "sub", text: "Regulation requirements (survey / register / management plan that was needed)" },
+        T("regs", 5)
+      ] },
+      { id: "s3", title: "BACKGROUND AND SITE OBSERVATIONS", blocks: [ T("background", 8) ] },
+      { id: "s4", title: "SAMPLING AND ANALYSIS OF SUSPECTED ACMS", blocks: [
+        { type: "field", key: "sampleCount", label: "Number / type of samples" },
+        { type: "grid", key: "g1", title: "Table 1  Sample Laboratory Analysis Results and Locations",
+          cols: [{ h: "Sample Reference", w: 20 }, { h: "Sample Type", w: 20 }, { h: "Result", w: 25 }, { h: "Sample Location", w: 35 }],
+          rows: [["", "", "", ""]] }
+      ] },
+      { id: "s5", title: "RECOMMENDATIONS", blocks: [
+        { type: "sub", text: "Immediate Action (comment on any friable asbestos; removals / encapsulation)" },
+        T("immediate", 4),
+        { type: "sub", text: "Recommended Remedial Action" },
+        T("remedial1", 9, "Based on site observations and analysis results of samples obtained, AirSafe recommends all asbestos remedial actions to be undertaken by an appropriately licensed (Class A or Class B, as the work requires), experienced Asbestos Removal Contractor working in accordance with the Health and Safety at Work (Asbestos) Regulations 2016 and the Approved Code of Practice for the Management and Removal of Asbestos (ACOP). The Licensed Asbestos Removal Contractor must seek all necessary approvals, which include notifying WorkSafe NZ in writing at least five days before the licensed asbestos removal work commences. Furthermore, any additional friable or non-friable asbestos of more than 10m² identified during the course of the works must also be removed by an experienced licensed asbestos removal contractor."),
+        T("remedial2", 6, "AirSafe advises that the following remedial actions are considered. The recommended list of remedial action measures should only be seen as a guideline. It is advised that both a licensed asbestos assessor such as AirSafe and a qualified licensed Asbestos Removal Contractor review and finalise the most effective remedial action required for the specific site conditions."),
+        T("remedialList", 16, "• As per regulation 37 of the Health and Safety at Work (Asbestos) Regulations 2016, barriers must be erected to delineate the asbestos removal area.\n• As per regulation 37 of the Health and Safety at Work (Asbestos) Regulations 2016, an asbestos removalist must ensure that signs are appropriately erected at the asbestos removal area and that the sign clearly indicates the presence and location of asbestos and the fact that asbestos removal work is being carried out. All signage posted must comply with AS 1319-1994 Safety Signs for the Occupational Environment.\n• A licensed asbestos consultant, such as AirSafe, should be engaged to carry out a clearance inspection of the removal area subsequent to the completion of removal. Upon the satisfactory completion of the clearance inspection, the consultant will issue a clearance certificate stating that the area is suitable for re-occupation or for works to continue. Obtaining a clearance certificate following asbestos removal is mandatory as stated under regulation 42 of the Health and Safety at Work (Asbestos) Regulations 2016.\n• All Personal Protective Equipment (PPE) and Respiratory Protective Equipment (RPE) required during the removal must conform to AS/NZS 1716:2012 Respiratory Protective Devices and AS/NZS 1715:2009 Selection, Use and Maintenance of Respiratory Protective Equipment.\n• Contaminated PPE and RPE must be decontaminated or disposed of in conformance with regulation 40 of the Health and Safety at Work (Asbestos) Regulations 2016."),
+        T("extraMeasures", 4),
+        T("airMonitoring", 9, "In general accordance with the Health and Safety at Work (Asbestos) Regulations 2016 and the ACOP, Work In Progress air monitoring should be performed to ensure that the asbestos removal control measures are effective. Although air monitoring is not required for Class B asbestos removal work, it is highly recommended that Work In Progress air monitoring is carried out to confirm that the control measures in place are effective in eliminating or minimising exposure to airborne asbestos, and to make sure that the airborne contamination standard for asbestos is not exceeded. Work In Progress and Clearance air monitoring is mandatory when removing friable asbestos (see regulation 43 of the Health and Safety at Work (Asbestos) Regulations 2016). Apart from the requirements for Class A (friable) asbestos work, the need for air monitoring should be determined in consultation with a licensed asbestos assessor or competent person as prescribed in the ACOP."),
+        { type: "sub", text: "Optional paragraph: air monitoring because of the extent of contamination / soil / a public location" },
+        T("airOptional", 5),
+        T("independence", 3, "In order to avoid any conflict of interest, the consultant conducting the air monitoring and clearance inspection should preferably be independent of the Asbestos Removal Contractor and should be directly commissioned by the Client to undertake the work and report directly to them."),
+        { type: "sub", text: "Additional comments on removal of contamination and required measures" },
+        T("remedialExtra", 4)
+      ] },
+      { id: "s6", title: "CLOSING", blocks: [
+        T("closing1", 6, "Due to the nature of this inspection, it is likely that asbestos containing or suspected materials could potentially be discovered below the ground surface and/or located in areas which were inaccessible or visually obscured during the inspection. AirSafe recommends the client or any other third party consult professional advice from a qualified asbestos assessor if any further suspected asbestos containing materials are discovered. Access to the area(s) should be restricted until professional advice has been sought from a qualified assessor such as AirSafe."),
+        T("closing2", 5, "All samples were obtained in a professional manner, with due diligence and proper care to determine the extent of asbestos contamination. Sample analysis alone cannot be solely relied on to identify the risk associated with free fibre asbestos (friable) in relation to the extent of contamination. Therefore, recommendations within this report are subject to onsite visual observations at the time of inspection."),
+        T("closing3", 5, "All inspections and samples obtained are conducted in a professional manner, with due diligence and proper care to determine the extent of asbestos contamination. However, due to the incommensurate costs of potential damages or liability in relation to the cost of our consultancy services, AirSafe is unable to guarantee that all related ACMs and its associated hazard issues have been identified and/or addressed."),
+        T("closing4", 4, "All works outlined in this report in relation to the asbestos contamination must be carried out in strict adherence to the Health and Safety at Work (Asbestos) Regulations 2016 and should be revised for further information regarding measures and procedures relating to effective asbestos remediation works and management."),
+        T("closing5", 4, "This report was designed to provide sufficient detail regarding your current requirements and we trust that it provides the required measures to proceed with the required works in relation to your site. Please feel free to contact us on (021) 292 9688 regarding any queries regarding the recommendations outlined in this report."),
+        { type: "sub", text: "Signed off by" },
+        { type: "sigtext", key: "signoff", rows: 5, def: "Ahmad Shendi\n\nBSc, PGDipSci (EnvMan), MSc (Hons)\nProject Consultant – Licensed Asbestos Assessor\nInfo@airsafe.net.nz | www.airsafe.net.nz\nMobile: (+64) 21-292-9688" }
+      ] }
+    ]
+  };
+})();
+
+const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, classBU: TPL_CLASS_BU, failed: TPL_FAILED, dcu: TPL_DCU, enclosure: TPL_ENCLOSURE, acm: TPL_ACM, loa: TPL_LOA };
+const TEMPLATE_ORDER = ["classA", "classB", "classBU", "failed", "dcu", "enclosure", "acm", "loa"];

@@ -2497,6 +2497,7 @@ function renderReview() {
   const doc = document.getElementById("reviewDoc");
   const f = report.fields;
   if (tpl.layout === "enclosure") { renderEnclosureReview(doc, f); return; }
+  if (tpl.layout === "letter") { renderLetterReview(doc, f); return; }
 
   doc.style.setProperty("--accent", tpl.accent);
   doc.dataset.tpl = tpl.id;
@@ -2857,6 +2858,178 @@ async function buildEnclosureDocx() {
   return Packer.toBlob(doc);
 }
 
+
+/* ================= Letter of Advice (plain letter on AirSafe letterhead) ================= */
+function letterModel() {
+  const f = report.fields;
+  const lines = t => String(t || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const items = [];
+  const P = (t, bullets) => lines(t).forEach(l => items.push(bullets || l.startsWith("•") ? { t: "bul", text: l.replace(/^•\s*/, "") } : { t: "p", text: l }));
+  const H = text => items.push({ t: "h", text });
+  const SUB = text => items.push({ t: "sub", text });
+  const who = [f.contact, f.clientCompany].map(x => (x || "").trim()).filter(Boolean).join(" of ");
+  const date = f.inspectionDate ? fmtDate(f.inspectionDate) : "";
+  if (who || date) items.push({ t: "p", text: `${who || "The client"} commissioned AirSafe Ltd to conduct a site visit and carry out a site inspection and sampling regime to determine the extent of Asbestos Contaminated Material (ACM) contamination and provide recommendations regarding the extent of removal required.` + (date ? ` The site inspection was completed by Ahmad Shendi on ${date}.` : "") });
+  const reason = lines(f.reason);
+  if (reason.length) { items.push({ t: "p", text: `Subsequent to the correspondence with ${who || "the client"} over the phone it was understood that ${reason[0]}` }); reason.slice(1).forEach(l => items.push({ t: "p", text: l })); }
+  P(f.regs);
+  if (lines(f.background).length) { H("Background and Site Observations"); P(f.background); }
+  const grid = ((report.grids && report.grids.g1) || []).filter(r => r.some(c => String(c || "").trim()));
+  if ((f.sampleCount || "").trim() || grid.length) {
+    H("Sampling and Analysis of Suspected ACMs");
+    items.push({ t: "p", text: "Representative samples from each type of suspect asbestos containing materials found were obtained and analysed to confirm or refute the presence of asbestos." + ((f.sampleCount || "").trim() ? ` A total of ${f.sampleCount.trim()} from the following locations below were collected and analysed (Refer to Table 1).` : " The sample results and locations are listed below (Refer to Table 1).") });
+    if (grid.length) items.push({ t: "tbl", caption: "Table 1  Sample Laboratory Analysis Results and Locations", cols: ["Sample Reference", "Sample Type", "Result", "Sample Location"], w: [20, 20, 25, 35], rows: grid });
+  }
+  H("Recommendations");
+  if (lines(f.immediate).length) { SUB("Immediate Action"); items.push({ t: "p", text: "AirSafe recommends the following measures to be actioned immediately:" }); P(f.immediate, true); }
+  SUB("Recommended Remedial Action");
+  P(f.remedial1); P(f.remedial2); P(f.remedialList); P(f.extraMeasures, true);
+  P(f.airMonitoring); P(f.airOptional); P(f.independence); P(f.remedialExtra);
+  ["closing1", "closing2", "closing3", "closing4", "closing5"].forEach(k => P(f[k]));
+  if (items.length && (items[items.length - 1].t === "p" || items[items.length - 1].t === "bul")) items[items.length - 1].keep = true;   // the last paragraph stays with the sign-off
+  items.push({ t: "sign", lines: String(f.signoff || "").split(/\r?\n/) });
+  const addr = lines(f.recipientAddress);
+  return {
+    items, ref: f.reportNo || "", date: f.dateOfIssue ? fmtDate(f.dateOfIssue) : "",
+    name: (f.recipientName || "").trim(), addr,
+    attention: (f.attention || "").trim(), dear: (f.dearName || f.recipientName || "").trim(),
+    subject: "Recommendations Letter" + (((f.siteAddress || "").trim() || (f.subjectReason || "").trim()) ? ": " : "") + [(f.siteAddress || "").trim(), (f.subjectReason || "").trim() ? "for " + f.subjectReason.trim() : ""].filter(Boolean).join(" ")
+  };
+}
+
+function renderLetterReview(doc, f) {
+  const m = letterModel();
+  doc.dataset.tpl = tpl.id; doc.dataset.fmt = "";
+  doc.innerHTML = `<div id="pagesWrap"></div>`;
+  const wrap = doc.querySelector("#pagesWrap");
+  const lp = t => `<p>${esc(t)}</p>`;
+  const head = `<div class="lt-head"><div class="lt-h1"><span>${esc(m.name)}</span><span>${esc(m.ref)}</span><span>${esc(m.date)}</span></div><div>${esc(m.addr.join(", "))}</div></div>`;
+  const first = [
+    `<div class="lt-logo"><img src="letter-logo.png" alt="AirSafe" width="200" height="135"></div>`,
+    `<div class="lt-gap" style="height:46px"></div>`,
+    lp(m.date), `<div class="lt-gap" style="height:14px"></div>`, lp(m.ref), `<div class="lt-gap" style="height:14px"></div>`,
+    ...(m.name ? [lp(m.name)] : []), ...m.addr.map(lp),
+    ...(m.attention ? [`<div class="lt-gap" style="height:22px"></div><p><b>Attention: ${esc(m.attention)}</b></p>`] : []),
+    `<div class="lt-gap" style="height:12px"></div>`,
+    ...(m.dear ? [lp("Dear " + m.dear + ",")] : []),
+    `<p class="lt-subj"><b>${esc(m.subject)}</b></p>`
+  ];
+  const body = m.items.map(it => {
+    if (it.t === "h") return `<h4 class="lt-h" data-kwn="1">${esc(it.text)}</h4>`;
+    if (it.t === "sub") return `<h5 class="lt-sub" data-kwn="1">${esc(it.text)}</h5>`;
+    if (it.t === "bul") return `<p class="lt-bul"${it.keep ? ` data-kwn="1"` : ""}><span>•</span>${esc(it.text)}</p>`;
+    if (it.t === "tbl") {
+      const g = it.w.map(x => x + "fr").join(" ");
+      return `<div class="lt-tbl"><p class="lt-cap" data-kwn="1"><b>${esc(it.caption)}</b></p>` +
+        `<div class="lt-row lt-th" style="grid-template-columns:${g}">${it.cols.map(c => `<span>${esc(c)}</span>`).join("")}</div>` +
+        it.rows.map(r => `<div class="lt-row" style="grid-template-columns:${g}">${it.cols.map((c, i) => `<span>${esc(r[i] || "")}</span>`).join("")}</div>`).join("") + `</div>`;
+    }
+    if (it.t === "sign") {
+      const ls = it.lines;
+      return `<div class="lt-sign" data-kwn="1"><p>Regards</p><div class="lt-sigimg"><img src="letter-sig.png" alt="Signature" width="150" height="30"></div>${ls.map(l => l.trim() ? `<p>${esc(l)}</p>` : `<div class="lt-gap" style="height:8px"></div>`).join("")}<div class="lt-logo2"><img src="letter-logo-small.png" alt="AirSafe" width="140" height="105"></div></div>`;
+    }
+    return it.keep ? `<p data-kwn="1">${esc(it.text)}</p>` : lp(it.text);
+  });
+  const temp = document.createElement("div");
+  temp.innerHTML = first.concat(body).join("");
+  const queue = Array.from(temp.children);
+  const pages = [];
+  const addPage = (isFirst) => {
+    const page = document.createElement("div");
+    page.className = "a4 letter-page";
+    page.innerHTML = (isFirst ? "" : head) + `<div class="lt-body"></div>`;
+    wrap.appendChild(page);
+    const o = { page, content: page.querySelector(".lt-body"), hasHead: !isFirst };
+    pages.push(o);
+    return o;
+  };
+  let cur = addPage(true);
+  queue.forEach(el => {
+    cur.content.appendChild(el);
+    if (cur.content.scrollHeight <= cur.content.clientHeight) return;
+    let start = el;
+    while (start.previousElementSibling && start.previousElementSibling.dataset.kwn) start = start.previousElementSibling;
+    if (start === cur.content.firstElementChild) return;   // already at the top: nothing to gain
+    const moved = [];
+    for (let n = start; n; n = n.nextElementSibling) moved.push(n);
+    cur = addPage(false);
+    moved.forEach(n => cur.content.appendChild(n));
+  });
+  fitReviewScale();
+}
+
+async function buildLetterDocx() {
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, AlignmentType, BorderStyle, WidthType,
+          ShadingType, Header, Footer, TabStopType, HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType } = docx;
+  const m = letterModel();
+  const FONT = "Arial", SZ = 20, W = 11906 - 2880;
+  const img = async f => { try { return await fetch(f).then(r => r.arrayBuffer()); } catch (e) { return null; } };
+  const [bg, logo, logo2, sig] = await Promise.all([img("letter-bg.jpg"), img("letter-logo.png"), img("letter-logo-small.png"), img("letter-sig.png")]);
+  const run = (t, o = {}) => new TextRun({ text: t, font: FONT, size: o.size || SZ, bold: !!o.bold, color: o.color });
+  const para = (t, o = {}) => new Paragraph({ keepNext: !!o.keep, alignment: o.align, tabStops: o.tabs, indent: o.indent,
+    spacing: { before: o.before || 0, after: o.after == null ? 220 : o.after, line: 288, lineRule: "auto" }, children: Array.isArray(t) ? t : [run(t, o)] });
+  const gap = n => new Paragraph({ spacing: { before: 0, after: 0, line: n, lineRule: "exact" }, children: [new TextRun({ text: "", size: 2 })] });
+  const bgImage = () => new Paragraph({ spacing: { before: 0, after: 0, line: 20, lineRule: "exact" }, children: bg ? [new ImageRun({
+    type: "jpg", data: bg, transformation: { width: 794, height: 1123 },
+    floating: { horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: 0 }, verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: 0 },
+      behindDocument: true, allowOverlap: true, lockAnchor: true, layoutInCell: false, wrap: { type: TextWrappingType.NONE } },
+    altText: { title: "Letterhead", description: "Letterhead background", name: "letterbg" } })] : [] });
+  const scaled = (buf, w, h, name, type = "png") => new ImageRun({ type, data: buf, transformation: { width: w, height: h }, altText: { title: name, description: name, name } });
+
+  const kids = [];
+  if (logo) kids.push(new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { before: 0, after: 0 }, children: [scaled(logo, 200, 135, "AirSafe logo")] }));
+  kids.push(gap(900));
+  kids.push(para(m.date, { after: 240 }), para(m.ref, { after: 240 }));
+  if (m.name) kids.push(para(m.name, { after: 0 }));
+  m.addr.forEach((l, i) => kids.push(para(l, { after: i === m.addr.length - 1 ? 0 : 0 })));
+  if (m.attention) kids.push(gap(300), para("Attention: " + m.attention, { bold: true, after: 0 }));
+  kids.push(gap(200));
+  if (m.dear) kids.push(para("Dear " + m.dear + ",", { after: 160 }));
+  kids.push(para(m.subject, { bold: true, size: 22, after: 200 }));
+
+  const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const white = { style: BorderStyle.SINGLE, size: 6, color: "FFFFFF" };
+  m.items.forEach(it => {
+    if (it.t === "h") kids.push(para(it.text, { bold: true, size: 22, keep: true, before: 320, after: 160 }));
+    else if (it.t === "sub") kids.push(para(it.text, { bold: true, keep: true, before: 200, after: 140 }));
+    else if (it.t === "bul") kids.push(new Paragraph({ keepNext: !!it.keep, alignment: AlignmentType.JUSTIFIED, indent: { left: 567, hanging: 283 }, spacing: { before: 0, after: 140, line: 288, lineRule: "auto" }, children: [run("•\t" + it.text)] }));
+    else if (it.t === "tbl") {
+      const tot = it.w.reduce((a, b) => a + b, 0), cw = it.w.map((x, i, a) => Math.round(W * x / tot));
+      cw[cw.length - 1] = W - cw.slice(0, -1).reduce((a, b) => a + b, 0);
+      kids.push(para(it.caption, { bold: true, keep: true, before: 120, after: 80 }));
+      const cell = (t, w, fill, bold, color) => new TableCell({ width: { size: w, type: WidthType.DXA }, shading: { type: ShadingType.CLEAR, fill, color: "auto" },
+        borders: { top: white, bottom: white, left: white, right: white }, margins: { top: 60, bottom: 60, left: 100, right: 100 },
+        children: String(t || " ").split(/\r?\n/).map(l => new Paragraph({ spacing: { before: 0, after: 0, line: 252, lineRule: "auto" }, children: [run(l || " ", { size: 18, bold, color })] })) });
+      kids.push(new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: cw, rows: [
+        new TableRow({ cantSplit: true, tableHeader: true, children: it.cols.map((c, i) => cell(c, cw[i], "87CDC1", true, "404040")) }),
+        ...it.rows.map(r => new TableRow({ cantSplit: true, children: it.cols.map((c, i) => cell(r[i], cw[i], i === 0 ? "A9DDD4" : "D3EEEA", false)) }))] }));
+      kids.push(gap(160));
+    }
+    else if (it.t === "sign") {
+      kids.push(para("Regards", { keep: true, before: 160, after: 80 }));
+      if (sig) kids.push(new Paragraph({ keepNext: true, spacing: { before: 0, after: 60, line: 240, lineRule: "auto" }, children: [scaled(sig, 150, 30, "Signature")] }));
+      it.lines.forEach(l => kids.push(para(l.trim() ? l : " ", { keep: true, after: 0 })));
+      if (logo2) kids.push(gap(200), new Paragraph({ spacing: { before: 0, after: 0 }, children: [scaled(logo2, 140, 105, "AirSafe logo")] }));
+    }
+    else kids.push(para(it.text, { align: AlignmentType.JUSTIFIED, keep: !!it.keep }));
+  });
+
+  const hdr = new Header({ children: [
+    new Paragraph({ tabStops: [{ type: TabStopType.LEFT, position: 3900 }, { type: TabStopType.LEFT, position: 6300 }], spacing: { after: 0 }, children: [run(m.name, { size: 18 }), run("\t" + m.ref, { size: 18 }), run("\t" + m.date, { size: 18 })] }),
+    new Paragraph({ spacing: { after: 160 }, children: [run(m.addr.join(", "), { size: 18 })] })] });
+  const empty = () => new Header({ children: [new Paragraph({ children: [] })] });
+  const doc = new Document({
+    styles: { default: { document: { run: { font: FONT, size: SZ } } } },
+    sections: [{
+      properties: { titlePage: true, page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, right: 1440, bottom: 2520, left: 1440, header: 500, footer: 500 } } },
+      headers: { default: hdr, first: empty() },
+      footers: { default: new Footer({ children: [bgImage()] }), first: new Footer({ children: [bgImage()] }) },
+      children: kids
+    }]
+  });
+  return Packer.toBlob(doc);
+}
+
 /* ================= DOCX export ================= */
 
 /* Class A uses the original Word template's font; the other reports keep Arial. */
@@ -2864,6 +3037,7 @@ const docFont = () => (isBoxTpl() ? "Calibri" : "Arial");
 
 async function buildDocx() {
   if (tpl.layout === "enclosure") return buildEnclosureDocx();
+  if (tpl.layout === "letter") return buildLetterDocx();
   const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
           ImageRun, AlignmentType, BorderStyle, WidthType, ShadingType, HeadingLevel,
           Header, Footer, PageNumber, PageBreak, TabStopType } = docx;
