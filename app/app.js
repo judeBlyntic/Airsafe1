@@ -1379,7 +1379,7 @@ function renderBlock(b) {
   }
   if (b.type === "grid") {
     const wrap = document.createElement("div");
-    wrap.className = "grid-edit";
+    wrap.className = "grid-edit" + (b.wide ? " grid-wide" : "");
     const h = document.createElement("div");
     h.className = "sub-title";
     h.textContent = b.title;
@@ -2677,6 +2677,7 @@ function renderReview() {
   const f = report.fields;
   if (tpl.layout === "enclosure") { renderEnclosureReview(doc, f); return; }
   if (tpl.layout === "letter") { renderLetterReview(doc, f); return; }
+  if (tpl.layout === "f5a") { renderF5aReview(doc); return; }
 
   doc.style.setProperty("--accent", tpl.accent);
   doc.dataset.tpl = tpl.id;
@@ -3208,6 +3209,133 @@ async function buildLetterDocx() {
   return Packer.toBlob(doc);
 }
 
+
+/* ================= Form 5A (landscape field worksheet) ================= */
+function f5aModel() {
+  const f = report.fields, d = v => String(v || "").trim();
+  const rows = ((report.grids && report.grids.g1) || []).map(r => r.map(c => d(c)));
+  const keep = rows.filter(r => r.some(Boolean));
+  const grid = (keep.length ? keep : rows).slice();
+  while (grid.length < 7) grid.push(new Array(15).fill(""));   // the printed sheet always shows at least 7 sample lines
+  return { f, grid, date: f.dateOfIssue ? fmtDate(f.dateOfIssue) : "", dateCounted: f.dateCounted ? fmtDate(f.dateCounted) : "",
+    addr: String(f.clientAddress || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean) };
+}
+/* Column widths (twips) copied from the original Form 5A so the table looks the same */
+const F5_INFO = [1546, 4318, 1856, 236, 1222, 1560, 1699, 285, 853, 2193];
+const F5_GRID_RAW = [799, 992, 851, 3685, 567, 992, 993, 992, 709, 709, 850, 992, 993, 850, 1843];
+const F5_GRID = (() => { const s = F5_GRID_RAW.reduce((x, y) => x + y, 0); return F5_GRID_RAW.map(w => Math.round(w * 15768 / s)); })();   // fitted to the page width
+const F5_CNT = [1548, 2340, 720, 1980, 1800, 2340, 5074];
+function f5Date3(iso) { const m = String(iso || "").match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? `${m[3]}  /  ${m[2]}  /  ${m[1]}` : "          /          /"; }
+function renderF5aReview(doc) {
+  const m = f5aModel(), f = m.f;
+  doc.dataset.tpl = tpl.id; doc.dataset.fmt = "";
+  const v = t => esc(String(t || ""));
+  const sum = (a, i, n) => a.slice(i, i + n).reduce((x, y) => x + y, 0);
+  const pct = (a, w) => (w * 100 / sum(a, 0, a.length)).toFixed(3) + "%";
+  const cg = a => `<colgroup>${a.map(w => `<col style="width:${pct(a, w)}">`).join("")}</colgroup>`;
+  const L = (t, span, rs) => `<td class="f5-l"${span ? ` colspan="${span}"` : ""}${rs ? ` rowspan="${rs}"` : ""}>${t}</td>`;
+  const V = (t, span) => `<td class="f5-v"${span ? ` colspan="${span}"` : ""}>${v(t)}</td>`;
+  const a1 = m.addr[0] || "", a2 = m.addr.slice(1).join(", ");
+  const H = (t, o = "") => `<th ${o}>${t}</th>`;
+  const rowsHtml = m.grid.map(r => `<tr>${r.map(c => `<td>${v(c)}</td>`).join("")}</tr>`).join("");
+  const box = on => `<td class="f5-cb">${on ? "☒" : ""}</td>`;
+  doc.innerHTML = `<div id="pagesWrap"><div class="a4 f5-page"><div class="f5-title">Air Sampling Field Worksheet</div>
+    <table class="f5-info">${cg(F5_INFO)}
+    <tr>${L("Client:")}${V(f.client, 3)}${L("Job No.")}${V(f.reportNo, 3)}${L("Date:")}${V(m.date)}</tr>
+    <tr>${L("Contact:")}${V(f.contact)}${L("Work Site:")}${V(f.siteAddress, 7)}</tr>
+    <tr>${L("Client<br>Address:", 0, 2)}${V(a1)}${L("Work Area:")}${V(f.workArea, 7)}</tr>
+    <tr>${V(a2)}${L("Description:")}${V(f.description, 7)}</tr>
+    <tr>${L("Phone No:")}${V(f.phone)}${L("Rotameter No:")}${V(f.rotameter, 3)}${L("Time Piece No:", 2)}${V(f.timePiece, 2)}</tr>
+    <tr>${L("Email:")}${V(f.email)}${L("Sampled By:")}${V(f.sampledBy, 3)}<td class="f5-l f5-page-of" colspan="4"><span>Page</span><span>${v(f.pageNo)}</span><span>of</span><span>${v(f.pageOf)}</span></td></tr></table>
+    <div class="f5-gap"></div>
+    <table class="f5-grid">${cg(F5_GRID)}
+    <thead><tr>${H("Slide<br>No.", 'rowspan="2"')}${H("Filter<br>Holder<br>No.", 'rowspan="2"')}${H("Pump<br>No.", 'rowspan="2"')}${H("Monitor Location", 'rowspan="2"')}${H('<span class="f5-rs">Type*</span>', 'rowspan="2"')}${H("Airflow", 'colspan="3"')}${H("Time", 'colspan="3"')}${H("Volume<br>(L)", 'rowspan="2"')}${H("Fields<br>counted", 'rowspan="2"')}${H("Results", 'colspan="2"')}</tr>
+    <tr>${["Before<br>(mL/min)", "After<br>(mL/min)", "Average<br>(mL/min)"].map(x => `<th class="f5-sm">${x}</th>`).join("")}${["On", "Off", "Mins", "Fibres", "Conc.<br>Fb/mL"].map(x => H(x)).join("")}</tr></thead>
+    <tbody>${rowsHtml}</tbody></table>
+    <div class="f5-note">*Type: Background (B), Work In progress (W), Clearance (C), Reasurance (R).</div>
+    <table class="f5-info f5-cnt">${cg(F5_CNT)}<tr>${L("Counted by:")}${V(f.countedBy, 3)}${L("Date counted:")}<td class="f5-v f5-c">${esc(f5Date3(f.dateCounted))}</td><td class="f5-l">Transfers from count sheet checked: <span class="f5-n">${v(f.transfers)}</span></td></tr></table>
+    <table class="f5-ticks">${cg([3888, 720, 11194])}
+    <tr><td class="f5-tk" rowspan="2"><b>Tick box if required on report</b></td>${box(f.tickClient === "Yes")}<td>Volume measurement performed by client, therefore not covered by Scope of Accreditation</td></tr>
+    <tr>${box(f.tickOutside === "Yes")}<td>Volumes of all samples are outside the parameters set out in the Code of Practice</td></tr></table>
+    <table class="f5-com"><tr><td class="f5-l">Comments:</td></tr><tr><td class="f5-cm">${v(f.comments)}</td></tr><tr><td class="f5-cm2"></td></tr></table>
+    <div class="f5-foot">Form 5  Revision A – 09/07/14</div></div></div>`;
+  fitReviewScale();
+}
+async function buildF5aDocx() {
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, BorderStyle, WidthType, ShadingType, VerticalAlign, PageOrientation, Footer, Header, TabStopType, TextDirection } = docx;
+  const m = f5aModel(), f = m.f;
+  const solid = { style: BorderStyle.SINGLE, size: 6, color: "000000" }, none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  const BX = { top: solid, bottom: solid, left: solid, right: solid };
+  const run = (t, o = {}) => new TextRun({ text: t, font: o.font || "Arial", size: o.size || 22, bold: !!o.bold, break: o.brk });
+  const lines = (t, o) => (Array.isArray(t) ? t : String(t == null ? "" : t).split(/\r?\n/)).map((x, k) => run(x, Object.assign({}, o, k ? { brk: 1 } : {})));
+  const par = (kids, o = {}) => new Paragraph({ alignment: o.align, tabStops: o.tabs, keepNext: false,
+    spacing: { before: o.before == null ? 60 : o.before, after: o.after == null ? 60 : o.after, line: o.line || 240, lineRule: "exact" }, children: kids });
+  const sumW = (a, i, n) => a.slice(i, i + n).reduce((x, y) => x + y, 0);
+  const cell = (kids, a, i, n, o = {}) => new TableCell({ width: { size: sumW(a, i, n), type: WidthType.DXA }, columnSpan: n > 1 ? n : undefined, rowSpan: o.rowSpan,
+    borders: o.borders || BX, verticalAlign: VerticalAlign.CENTER, margins: o.margins, textDirection: o.rot ? TextDirection.BOTTOM_TO_TOP_LEFT_TO_RIGHT : undefined, shading: o.shade ? { type: ShadingType.PERCENT_10, color: "auto", fill: "auto" } : undefined,
+    children: Array.isArray(kids) && kids[0] instanceof Paragraph ? kids : [par(kids, o)] });
+  const row = (cells, h, exact) => new TableRow({ cantSplit: true, height: h ? { value: h, rule: exact ? "exact" : "atLeast" } : undefined, children: cells });
+  const lab = (t, a, i, n, o) => cell(lines(t, { bold: true }), a, i, n, o);
+  const val = (t, a, i, n, o) => cell(lines(t, { size: 20 }), a, i, n, o);
+  // ---- info table (same grid and merges as the original)
+  const I = F5_INFO, IW = sumW(I, 0, I.length);
+  const a1 = m.addr[0] || "", a2 = m.addr.slice(1).join(", ");
+  const pageOf = new Paragraph({ tabStops: [{ type: TabStopType.LEFT, position: 800 }, { type: TabStopType.CENTER, position: 2700 }, { type: TabStopType.LEFT, position: 3300 }],
+    spacing: { before: 60, after: 60, line: 240, lineRule: "exact" }, children: [run("Page", { bold: true }), run("\t" + (f.pageNo || ""), { size: 20 }), run("\tof", { bold: true }), run("\t" + (f.pageOf || ""), { size: 20 })] });
+  const info = new Table({ width: { size: IW, type: WidthType.DXA }, columnWidths: I, rows: [
+    row([lab("Client:", I, 0, 1), val(f.client, I, 1, 3), lab("Job No.", I, 4, 1), val(f.reportNo, I, 5, 3), lab("Date:", I, 8, 1), val(m.date, I, 9, 1)], 340),
+    row([lab("Contact:", I, 0, 1), val(f.contact, I, 1, 1), lab("Work Site:", I, 2, 1), val(f.siteAddress, I, 3, 7)], 340),
+    row([lab(["Client", "Address:"], I, 0, 1, { rowSpan: 2 }), val(a1, I, 1, 1), lab("Work Area:", I, 2, 1), val(f.workArea, I, 3, 7)], 340),
+    row([val(a2, I, 1, 1), lab("Description:", I, 2, 1), val(f.description, I, 3, 7)], 340),
+    row([lab("Phone No:", I, 0, 1), val(f.phone, I, 1, 1), lab("Rotameter No:", I, 2, 1), val(f.rotameter, I, 3, 3), lab("Time Piece No:", I, 6, 2), val(f.timePiece, I, 8, 2)], 340),
+    row([lab("Email:", I, 0, 1), val(f.email, I, 1, 1), lab("Sampled By:", I, 2, 1), val(f.sampledBy, I, 3, 3), cell([pageOf], I, 6, 4)], 340)
+  ] });
+  // ---- sample grid
+  const G = F5_GRID, GW = sumW(G, 0, G.length);
+  const hc = (t, i, n, o = {}) => cell(lines(t, { bold: true, size: o.size || 20 }), G, i, n, Object.assign({ shade: true, align: AlignmentType.CENTER, line: o.size ? 200 : 240, margins: { left: 40, right: 40, top: 40, bottom: 40 } }, o));
+  const sub = ["Before\n(mL/min)", "After\n(mL/min)", "Average\n(mL/min)"];
+  const dataRows = m.grid.map(r => row(r.map((c, i) => cell(lines(c, { font: "Arial", size: 18 }), G, i, 1, { before: 144, after: 60, line: 200, margins: { left: 40, right: 40, top: 0, bottom: 0 } })), 400));
+  const grid = new Table({ width: { size: GW, type: WidthType.DXA }, columnWidths: G, rows: [
+    row([hc("Slide No.", 0, 1, { rowSpan: 2 }), hc("Filter Holder No.", 1, 1, { rowSpan: 2 }), hc("Pump No.", 2, 1, { rowSpan: 2 }), hc("Monitor Location", 3, 1, { rowSpan: 2 }), hc("Type*", 4, 1, { rowSpan: 2, rot: true }),
+      hc("Airflow", 5, 3), hc("Time", 8, 3), hc("Volume (L)", 11, 1, { rowSpan: 2 }), hc("Fields counted", 12, 1, { rowSpan: 2 }), hc("Results", 13, 2)]),
+    row([...sub.map((t, k) => hc(t, 5 + k, 1, { size: 16 })), hc("On", 8, 1), hc("Off", 9, 1), hc("Mins", 10, 1), hc("Fibres", 13, 1), hc("Conc.\nFb/mL", 14, 1)]),
+    ...dataRows
+  ] });
+  // ---- counted by / ticks / comments
+  const C = F5_CNT, CW = sumW(C, 0, C.length);
+  const dc = new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 60, after: 60, line: 240, lineRule: "exact" }, children: [run(f5Date3(f.dateCounted), { size: 20 })] });
+  const count = new Table({ width: { size: CW, type: WidthType.DXA }, columnWidths: C, rows: [
+    row([lab("Counted by:", C, 0, 1), val(f.countedBy, C, 1, 3), lab("Date counted:", C, 4, 1), cell([dc], C, 5, 1),
+      cell([par([run("Transfers from count sheet checked: ", { bold: true }), run(f.transfers || "", { size: 20 })])], C, 6, 1)], 567, true)] });
+  const T = [3888, 720, 11194];
+  const bx = on => new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 20, after: 20, line: 240, lineRule: "exact" }, children: [run(on ? "☒" : "", { size: 22 })] });
+  const nb = { top: none, bottom: none, left: none, right: none };
+  const tickRow = (on, txt, first) => row([
+    ...(first ? [new TableCell({ width: { size: T[0], type: WidthType.DXA }, rowSpan: 2, borders: nb, verticalAlign: VerticalAlign.CENTER, children: [par([run("Tick box if required on report", { bold: true })])] })]
+      : []),
+    cell([bx(on)], T, 1, 1), cell(lines(txt, { size: 20 }), T, 2, 1, { borders: nb })], 330);
+  const ticks = new Table({ width: { size: sumW(T, 0, 3), type: WidthType.DXA }, columnWidths: T, rows: [
+    tickRow(f.tickClient === "Yes", "Volume measurement performed by client, therefore not covered by Scope of Accreditation", true),
+    tickRow(f.tickOutside === "Yes", "Volumes of all samples are outside the parameters set out in the Code of Practice", false)] });
+  const side = { left: solid, right: solid, top: none, bottom: none };
+  const com = new Table({ width: { size: CW, type: WidthType.DXA }, columnWidths: [CW], rows: [
+    row([new TableCell({ width: { size: CW, type: WidthType.DXA }, borders: { top: solid, left: solid, right: solid, bottom: none }, children: [par([run("Comments:", { bold: true })])] })]),
+    row([new TableCell({ width: { size: CW, type: WidthType.DXA }, borders: side, children: String(f.comments || "").split(/\r?\n/).map(x => par([run(x, { size: 20 })])) })], 340),
+    row([new TableCell({ width: { size: CW, type: WidthType.DXA }, borders: { top: none, left: solid, right: solid, bottom: solid }, children: [par([])] })], 340)] });
+  const gap = new Paragraph({ spacing: { before: 0, after: 0, line: 240, lineRule: "exact" }, children: [] });
+  const note = new Paragraph({ spacing: { before: 0, after: 0, line: 240, lineRule: "exact" }, children: [run("*Type: Background (B), Work In progress (W), Clearance (C), Reasurance (R).", { font: "Times New Roman", size: 20 })] });
+  const doc = new Document({
+    styles: { default: { document: { run: { font: "Arial", size: 22 } } } },
+    sections: [{
+      properties: { page: { size: { width: 11909, height: 16834, orientation: PageOrientation.LANDSCAPE }, margin: { top: 1021, right: 624, bottom: 719, left: 624, header: 284, footer: 575 } } },
+      headers: { default: new Header({ children: [new Paragraph({ children: [] }), new Paragraph({ alignment: AlignmentType.RIGHT, children: [run("Air Sampling Field Worksheet", { font: "Arial Black", size: 28 })] })] }) },
+      footers: { default: new Footer({ children: [new Paragraph({ children: [run("Form 5  Revision A – 09/07/14", { size: 16 })] })] }) },
+      children: [info, gap, grid, note, gap, count, gap, ticks, gap, com]
+    }]
+  });
+  return Packer.toBlob(doc);
+}
+
 /* ================= DOCX export ================= */
 
 /* Class A uses the original Word template's font; the other reports keep Arial. */
@@ -3216,6 +3344,7 @@ const docFont = () => (isBoxTpl() ? "Calibri" : "Arial");
 async function buildDocx() {
   if (tpl.layout === "enclosure") return buildEnclosureDocx();
   if (tpl.layout === "letter") return buildLetterDocx();
+  if (tpl.layout === "f5a") return buildF5aDocx();
   const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
           ImageRun, AlignmentType, BorderStyle, WidthType, ShadingType, HeadingLevel,
           Header, Footer, PageNumber, PageBreak, TabStopType } = docx;

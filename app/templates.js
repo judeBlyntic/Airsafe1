@@ -1185,5 +1185,54 @@ const OBS_IN = ["living room", "bedroom", "kitchen", "bathroom", "laundry", "hal
 const OBS_EX = ["outdoor area", "external cladding", "roof", "soffits / eaves", "fences", "ground / garden", "driveway", "shed"];
 const OBS_SEEN = ["broken fibre cement sheets on the ground", "damaged fibre cement sheeting", "fibre cement fragments in the soil", "damaged ceiling lining", "textured ceiling coating", "damaged vinyl flooring", "dust and debris from disturbed materials", "demolition waste on site", "materials suspected to contain asbestos"];
 
-const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, classBU: TPL_CLASS_BU, failed: TPL_FAILED, dcu: TPL_DCU, enclosure: TPL_ENCLOSURE, acm: TPL_ACM, loa: TPL_LOA };
-const TEMPLATE_ORDER = ["classA", "classB", "classBU", "failed", "dcu", "enclosure", "acm", "loa"];
+/* Form 5A: Air Sampling Field Worksheet (landscape field form with its own layout) */
+const TPL_F5A = (() => {
+  const F = (key, label, extra) => Object.assign({ type: "field", key, label }, extra || {});
+  const cols = [["Slide No.", 5], ["Filter Holder No.", 6], ["Pump No.", 5], ["Monitor Location", 22], ["Type* (B / W / C / R)", 4],
+    ["Airflow Before (mL/min)", 6], ["Airflow After (mL/min)", 6], ["Airflow Average (mL/min)", 6], ["Time On", 5], ["Time Off", 5], ["Time Mins", 5],
+    ["Volume (L)", 6], ["Fields counted", 6], ["Results Fibres", 6], ["Results Conc. Fb/mL", 7]];
+  return {
+    id: "f5a",
+    family: "form",
+    layout: "f5a",
+    tileName: "Form 5A Air Sampling",
+    shortName: "Form 5A Air Sampling",
+    subtitle: "Air sampling field worksheet",
+    docTitle: "Air Sampling Field Worksheet",
+    fileLabel: "Form_5A_Air_Sampling_Field_Sheet",
+    accent: "#0f766e",
+    cover: {
+      fields: [
+        { key: "dateOfIssue", label: "Date", type: "date" },
+        { key: "reportNo", label: "Job No.", type: "text" },
+        { key: "siteAddress", label: "Work Site", type: "text" }
+      ],
+      reportFields: []
+    },
+    sections: [
+      { id: "s1", title: "CLIENT", blocks: [
+        F("client", "Client"), F("contact", "Contact"),
+        { type: "sub", text: "Client address (one line each)" }, { type: "text", key: "clientAddress", rows: 3, def: "" },
+        F("phone", "Phone No."), F("email", "Email")
+      ] },
+      { id: "s2", title: "WORK DETAILS", blocks: [
+        F("workArea", "Work Area"), F("description", "Description"),
+        F("rotameter", "Rotameter No."), F("timePiece", "Time Piece No."), F("sampledBy", "Sampled By"),
+        F("pageNo", "Page", { def: "1" }), F("pageOf", "Of (total pages)", { def: "1" })
+      ] },
+      { id: "s3", title: "SAMPLES", blocks: [
+        { type: "grid", key: "g1", wide: true, title: "Samples (add a row for each sample; Type: Background B, Work In Progress W, Clearance C, Reassurance R)",
+          cols: cols.map(c => ({ h: c[0], w: c[1] })), rows: [0, 1, 2, 3, 4, 5, 6].map(() => cols.map(() => "")) }
+      ] },
+      { id: "s4", title: "COUNTING AND NOTES", blocks: [
+        F("countedBy", "Counted by"), F("dateCounted", "Date counted", { fieldType: "date" }), F("transfers", "Transfers from count sheet checked"),
+        F("tickClient", "Volume measurement performed by client, therefore not covered by Scope of Accreditation (tick if required on report)", { fieldType: "select", options: ["No", "Yes"] }),
+        F("tickOutside", "Volumes of all samples are outside the parameters set out in the Code of Practice (tick if required on report)", { fieldType: "select", options: ["No", "Yes"] }),
+        { type: "sub", text: "Comments" }, { type: "text", key: "comments", rows: 3, def: "" }
+      ] }
+    ]
+  };
+})();
+
+const TEMPLATES = { classA: TPL_CLASS_A, classB: TPL_CLASS_B, classBU: TPL_CLASS_BU, failed: TPL_FAILED, dcu: TPL_DCU, enclosure: TPL_ENCLOSURE, acm: TPL_ACM, loa: TPL_LOA, f5a: TPL_F5A };
+const TEMPLATE_ORDER = ["classA", "classB", "classBU", "failed", "dcu", "enclosure", "acm", "loa", "f5a"];

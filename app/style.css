@@ -1240,3 +1240,36 @@ body.plain-tpl .review-doc[data-fmt="A"] .ca-toc b { font-weight: 400; min-width
 .obs-chip.on { background: #1b4f8a; color: #fff; border-color: #1b4f8a; }
 .obs-other { display: flex; gap: 6px; margin-top: 6px; }
 .obs-other button { margin: 0; }
+
+/* Form 5A (same layout as the original worksheet) */
+.grid-wide .grid-table { min-width: 1150px; }
+.grid-wide .grid-table textarea { min-width: 40px; padding: 4px; font-size: 13px; }
+.a4.f5-page { width: 1123px; height: auto; min-height: 794px; padding: 40px 42px; box-sizing: border-box; font-family: Arial, sans-serif; font-size: 12px; color: #000; background: #fff; }
+.f5-title { text-align: right; font-family: "Arial Black", Arial, sans-serif; font-weight: 900; font-size: 18px; margin: 18px 0 4px; }
+.f5-page table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.f5-page td, .f5-page th { border: 1px solid #000; padding: 4px 6px; vertical-align: middle; overflow-wrap: anywhere; }
+.f5-page th { background: #ececec; font-size: 11px; text-align: center; font-weight: 700; }
+.f5-page th.f5-sm { font-size: 9px; }
+.f5-l { font-weight: 700; }
+.f5-info td { height: 24px; }
+.f5-v { font-size: 11px; }
+.f5-page-of { display: flex; justify-content: space-between; border: 0; }
+.f5-page td.f5-page-of { display: table-cell; }
+.f5-page-of span { display: inline-block; min-width: 70px; }
+.f5-gap { height: 14px; }
+.f5-grid tbody td { height: 28px; text-align: left; font-size: 10px; }
+.f5-note { font-family: "Times New Roman", serif; font-size: 11px; margin: 0 0 14px; }
+.f5-cnt td { height: 38px; }
+.f5-c { text-align: center; }
+.f5-n { font-weight: 400; font-size: 11px; }
+.f5-ticks { margin: 14px 0; }
+.f5-ticks td { height: 24px; font-size: 11px; }
+.f5-ticks td.f5-tk, .f5-ticks tr td:last-child { border: 0; }
+.f5-ticks .f5-cb { text-align: center; font-size: 15px; }
+.f5-com td { height: 24px; }
+.f5-com .f5-l { border-bottom: 0; }
+.f5-com .f5-cm { border-top: 0; border-bottom: 0; white-space: pre-wrap; font-size: 11px; min-height: 24px; }
+.f5-com .f5-cm2 { border-top: 0; }
+.f5-foot { font-size: 9px; margin-top: 16px; }
+.f5-rs { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); }
+.f5-grid th { padding: 4px 2px; }
