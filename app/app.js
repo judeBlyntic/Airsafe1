@@ -4539,40 +4539,28 @@ function shareOpts(files) {
   return { files, title: document.getElementById("emailSubject").value, text: document.getElementById("emailBody").value };
 }
 function updateShareButtons() {
-  const main = document.getElementById("btnShare"), word = document.getElementById("btnShareWord");
+  const main = document.getElementById("btnShare");
+  main.hidden = !IS_PHONE;                                   // the share button is for phones only (it shares the PDF)
+  if (!IS_PHONE) return;
   const ok = prebuilt.key === shareKey();
-  word.hidden = !IS_PHONE;
-  const wordTxt = ok && prebuilt.docx ? "📤 Share Word file (to myself, editable)" : "⏳ Preparing Word file…";
-  if (IS_PHONE) {
-    main.textContent = ok && prebuilt.pdf ? "📤 Share PDF to client (email)"
-      : ok && prebuilt.err && !prebuilt.busy ? "📤 PDF failed — tap to retry"
-      : "⏳ Preparing PDF… " + (prebuilt.pdfProgress || "");
-    word.textContent = wordTxt;
-  } else {
-    main.textContent = ok && prebuilt.docx ? "📤 Share Word file (to myself, editable)" : "⏳ Preparing Word file… (a few seconds)";
-  }
+  main.textContent = ok && prebuilt.pdf ? "📤 Share PDF to client (email)"
+    : ok && prebuilt.err && !prebuilt.busy ? "📤 PDF failed — tap to retry"
+    : "⏳ Preparing PDF… " + (prebuilt.pdfProgress || "");
 }
 function prebuildShare() {
-  if (!report) return;
+  if (!report || !IS_PHONE) return;                         // only phones build the PDF in advance
   if (savePending) { clearTimeout(saveTimer); saveNow(); }      // make sure the latest edits are in the files
   const key = shareKey();
-  if (prebuilt.key === key && (prebuilt.busy || prebuilt.docx || prebuilt.pdf)) { updateShareButtons(); return; }
+  if (prebuilt.key === key && (prebuilt.busy || prebuilt.pdf)) { updateShareButtons(); return; }
   prebuilt = { key, docx: null, pdf: null, busy: true, pdfProgress: "", err: "" };
   updateShareButtons();
   (async () => {
     const mine = () => prebuilt.key === key;
     try {
-      const blob = await buildDocx();
+      const pdf = await buildPdfFile((i, n) => { if (mine()) { prebuilt.pdfProgress = `(page ${i} of ${n})`; updateShareButtons(); } });
       if (!mine()) return;       // report changed meanwhile; a newer build runs
-      prebuilt.docx = [new File([blob], docxFileName(), { type: WORD_MIME })];   // Word file on its own (extra files can make phones refuse)
-      updateShareButtons();
-      if (!IS_PHONE) sendStatus("Word file is ready — tap “Share Word file”.");
-      if (IS_PHONE) {            // phone: the client button only ever shares the PDF (never the editable Word file)
-        const pdf = await buildPdfFile((i, n) => { if (mine()) { prebuilt.pdfProgress = `(page ${i} of ${n})`; updateShareButtons(); } });
-        if (!mine()) return;
-        prebuilt.pdf = [pdf];
-        sendStatus("PDF is ready (" + (pdf.size / 1048576).toFixed(1) + " MB) — tap “Share PDF to client”.");
-      }
+      prebuilt.pdf = [pdf];
+      sendStatus("PDF is ready (" + (pdf.size / 1048576).toFixed(1) + " MB) — tap “Share PDF to client”.");
     } catch (e) {
       console.error(e);
       if (mine()) prebuilt.err = e.message;
@@ -4584,14 +4572,12 @@ function prebuildShare() {
 }
 function doShare(kind) {
   if (!report) return;
-  // Browsers with no file sharing: download the Word file and open the email app, as before.
+  // Browsers with no file sharing: just save the PDF, then attach it in the email app.
   if (!(navigator.canShare && navigator.share)) {
     withBusy(document.getElementById("btnShare"), async () => {
-      const blob = await buildDocx();
-      const files = [new File([blob], docxFileName(), { type: WORD_MIME }), ...attachedFiles()];
-      await downloadAll(files);
-      openMailto();
-      sendStatus(`Sharing with attachments isn’t supported in this browser, so the Word file${files.length > 1 ? " and attached files were" : " was"} downloaded and your email app was opened. Attach the downloaded file${files.length > 1 ? "s" : ""} to the email.`);
+      const pdf = await buildPdfFile();
+      await downloadAll([pdf]);
+      sendStatus("This browser can’t share files, so the PDF was SAVED to your Downloads. Attach it in your email app.", true);
     });
     return;
   }
@@ -4615,8 +4601,7 @@ function doShare(kind) {
       sendStatus("Your phone wouldn’t open the share sheet for this file (" + (err.name || "error") + (err.message ? ": " + err.message : "") + "), so it was SAVED to your Downloads instead. Open your email app, start a new email and attach it from Downloads.", true);
     });
 }
-document.getElementById("btnShare").addEventListener("click", () => doShare(IS_PHONE ? "pdf" : "docx"));
-document.getElementById("btnShareWord").addEventListener("click", () => doShare("docx"));
+document.getElementById("btnShare").addEventListener("click", () => doShare("pdf"));
 
 function openMailto() {
   const to = "";
