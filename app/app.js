@@ -4554,7 +4554,7 @@ async function buildPdfFile(onProgress) {
       let y = 0;
       while (y < canvas.height - 2) {
         let end = canvas.height;
-        if (canvas.height - y > sliceH * ((landscape && pages.length === 1) ? 1.5 : (tpl.layout === "swms" && pages.length === 1) ? 1.5 : 1.06)) {   // one-page landscape forms and short SWMS are shrunk to fit one page
+        if (canvas.height - y > sliceH * ((landscape && pages.length === 1) ? 1.5 : 1.06)) {   // one-page landscape forms are shrunk to fit
           end = y + sliceH;
           const ok = breaks.filter(v => v > y + sliceH * 0.5 && v <= y + sliceH);
           if (ok.length) end = ok[ok.length - 1];
