@@ -4552,11 +4552,15 @@ async function buildPdfFile(onProgress) {
       const breaks = Array.from(el.querySelectorAll("tr")).filter(tr => !tr.parentElement.closest("tr"))
         .map(tr => Math.round((tr.getBoundingClientRect().bottom - elTop) * k)).sort((x, y) => x - y);
       let y = 0;
+      const sw = tpl.layout === "swms";                         // SWMS runs over several pages: leave a margin top and bottom of each cut page
       while (y < canvas.height - 2) {
+        const mt = sw && y > 0 ? 12 : 0, mb = sw ? 12 : 0;      // mm
+        const useH = ph - mt - mb;
+        const sH = sw ? Math.round(canvas.width * useH / pw) : sliceH;
         let end = canvas.height;
-        if (canvas.height - y > sliceH * ((landscape && pages.length === 1) ? 1.5 : 1.06)) {   // one-page landscape forms are shrunk to fit
-          end = y + sliceH;
-          const ok = breaks.filter(v => v > y + sliceH * 0.5 && v <= y + sliceH);
+        if (canvas.height - y > sH * ((landscape && pages.length === 1) ? 1.5 : sw ? 1 : 1.06)) {   // one-page landscape forms are shrunk to fit
+          end = y + sH;
+          const ok = breaks.filter(v => v > y + sH * 0.5 && v <= y + sH);
           if (ok.length) end = ok[ok.length - 1];
         }
         const part = document.createElement("canvas");
@@ -4568,8 +4572,8 @@ async function buildPdfFile(onProgress) {
         if (!pdf) pdf = new jsPDF({ orientation: landscape ? "l" : "p", unit: "mm", format: "a4", compress: true });
         else pdf.addPage("a4", landscape ? "l" : "p");
         let mmW = pw, mmH = part.height * pw / part.width;
-        if (mmH > ph) { mmW = mmW * ph / mmH; mmH = ph; }       // slightly too tall: shrink a little to fit the page
-        pdf.addImage(img, "JPEG", 0, 0, mmW, mmH, undefined, "FAST");
+        if (mmH > useH) { mmW = mmW * useH / mmH; mmH = useH; }  // slightly too tall: shrink a little to fit the page
+        pdf.addImage(img, "JPEG", 0, mt, mmW, mmH, undefined, "FAST");
         part.width = part.height = 0;
         y = end;
       }
