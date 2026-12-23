@@ -3407,7 +3407,13 @@ function swmsModel() {
   const dt = v => v ? fmtDate(v) : "";
   const em = (((report.grids && report.grids.g2) || []).filter(r => r.some(c => d(c)))).map(r => r.map(c => String(c || "").split(/\r?\n/).filter(x => x.trim())));
   const showEm = em.length && !(report.hiddenSections || []).includes("s3");
-  return { f, rows, em: showEm ? em : [], dateReviewed: dt(f.dateReviewed), dateApproved: dt(f.dateApproved), nextReview: dt(f.nextReview) };
+  // sign-in table: row 1 pre-filled with the saved signature; then the chosen number of blank rows
+  const legacy = f.signExtraRows === undefined;           // reports made before this option: 7 blank rows, nothing pre-filled
+  const sign = legacy ? { first: null, blanks: 7 } : {
+    first: { name: d(f.signName), company: d(f.signCompany), date: f.signDate ? fmtDate(f.signDate) : "" },
+    blanks: Math.max(0, Math.min(8, f.signExtraRows === "" ? 6 : (parseInt(f.signExtraRows, 10) || 0)))
+  };
+  return { f, rows, sign, em: showEm ? em : [], dateReviewed: dt(f.dateReviewed), dateApproved: dt(f.dateApproved), nextReview: dt(f.nextReview) };
 }
 function swmsLine(t) { const sub = /^\s*-\s+/.test(t); return { sub, text: t.replace(/^\s*-\s+/, "").trim() }; }
 function swmsFooterText(m) { return `AirSafe Environmental Solutions Ltd  |  ${m.f.reportNo || ""}  |  Next Review: ${m.nextReview || "                    "}`; }
@@ -3417,7 +3423,8 @@ function renderSwmsReview(doc) {
   const L = (t, span) => `<td class="sw-l" colspan="${span}">${t}</td>`;
   const bl = (arr, hz) => arr.map(x => { const s = swmsLine(x); return s.text ? `<div class="${s.sub ? "sw-sub" : "sw-b"}">${esc(s.text)}</div>` : ""; }).join("");
   const stepRows = m.rows.map(r => `<tr><td class="sw-n">${r.no}</td><td>${v(r.step)}</td><td>${r.haz.map(h => `<div class="sw-b">${esc(h)}</div>`).join("")}</td><td>${bl(r.ctl)}</td></tr>`).join("");
-  const sign = new Array(7).fill(`<tr><td></td><td></td><td></td><td></td></tr>`).join("");
+  const sign = (m.sign.first ? `<tr class="sw-first"><td>${v(m.sign.first.name)}</td><td>${v(m.sign.first.company)}</td><td><img src="signature-v2.png" alt="Signature" class="sw-sigimg"></td><td>${v(m.sign.first.date)}</td></tr>` : "")
+    + new Array(m.sign.blanks).fill(`<tr><td></td><td></td><td></td><td></td></tr>`).join("");
   const emHtml = m.em.length ? `<div class="sw-h2">Emergency Procedures</div><table class="sw-steps sw-em"><colgroup><col style="width:18%"><col style="width:31%"><col style="width:31%"><col style="width:20%"></colgroup>
     <thead><tr><th>Emergency Scenario</th><th>Immediate Actions</th><th>Follow-Up Procedures</th><th>Additional Notes for Solo Workers</th></tr></thead>
     <tbody>${m.em.map(r => `<tr><td><b>${esc(r[0].join(" "))}</b></td>${[1, 2, 3].map(i => `<td>${(r[i] || []).map(x => `<div class="sw-b">${esc(x.trim())}</div>`).join("")}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";
@@ -3446,6 +3453,7 @@ async function buildSwmsDocx() {
   const m = swmsModel(), f = m.f;
   const FONT = "Arial", NAVY = "1B1B6F", BLUE = "4472C4", GREY = "F2F2F2", W = 11906 - 1600;
   const logo = await fetch("header-logo.png").then(r => r.arrayBuffer()).catch(() => null);
+  const sigBuf = await fetch("signature-v2.png").then(r => r.arrayBuffer()).catch(() => null);
   const ln = { style: BorderStyle.SINGLE, size: 4, color: "7F7F7F" };
   const BX = { top: ln, bottom: ln, left: ln, right: ln };
   const run = (t, o = {}) => new TextRun({ text: t, font: FONT, size: o.size || 18, bold: !!o.bold, italics: !!o.it, color: o.color });
@@ -3490,7 +3498,12 @@ async function buildSwmsDocx() {
     row([tc([par([run("All persons involved in the task described by this SWMS must sign below to acknowledge:", {})], { keep: true }),
       bullet("That they have been consulted and briefed on the hazards and control measures detailed above"), bullet("If the SWMS is not or cannot be adhered to, work must stop to re-assess the risks.")], 100, { span: 4, fill: GREY })], { keep: true }),
     row(["Name", "Company", "Signature", "Date"].map((t, i) => tc([par([run(t, { bold: true, color: "FFFFFF" })])], sw[i], { fill: BLUE })), { keep: true }),
-    ...new Array(7).fill(0).map(() => row(sw.map((w, i) => tc([par([run(" ")], { before: 110, after: 110 })], w)), { keep: true }))
+    ...(m.sign.first ? [row([
+      tc([par([run(m.sign.first.name)], { before: 110, after: 110 })], sw[0]),
+      tc([par([run(m.sign.first.company)], { before: 110, after: 110 })], sw[1]),
+      tc([par(sigBuf ? [new ImageRun({ type: "png", data: sigBuf, transformation: { width: 104, height: 30 }, altText: { title: "Signature", description: "Signature", name: "sig" } })] : [run(" ")], { before: 60, after: 60 })], sw[2]),
+      tc([par([run(m.sign.first.date)], { before: 110, after: 110 })], sw[3])], { keep: true })] : []),
+    ...new Array(m.sign.blanks).fill(0).map(() => row(sw.map((w, i) => tc([par([run(" ")], { before: 110, after: 110 })], w)), { keep: true }))
   ] });
   const hdr = new Header({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: W }], spacing: { after: 120 }, children: [
     ...(logo ? [new ImageRun({ type: "png", data: logo, transformation: { width: 90, height: 60 }, altText: { title: "AirSafe", description: "AirSafe logo", name: "logo" } })] : []),
@@ -4541,7 +4554,7 @@ async function buildPdfFile(onProgress) {
       let y = 0;
       while (y < canvas.height - 2) {
         let end = canvas.height;
-        if (canvas.height - y > sliceH * ((landscape && pages.length === 1) ? 1.5 : 1.06)) {   // one-page landscape forms are shrunk to fit
+        if (canvas.height - y > sliceH * ((landscape && pages.length === 1) ? 1.5 : (tpl.layout === "swms" && pages.length === 1) ? 1.5 : 1.06)) {   // one-page landscape forms and short SWMS are shrunk to fit one page
           end = y + sliceH;
           const ok = breaks.filter(v => v > y + sliceH * 0.5 && v <= y + sliceH);
           if (ok.length) end = ok[ok.length - 1];
@@ -4646,6 +4659,18 @@ function doShare(kind) {
     });
 }
 document.getElementById("btnShare").addEventListener("click", () => doShare("pdf"));
+
+/* Download PDF: any device. Uses the PDF a phone already prepared, otherwise builds it now. */
+document.getElementById("btnDownloadPdf").addEventListener("click", function () {
+  if (!report) return;
+  if (savePending) { clearTimeout(saveTimer); saveNow(); }
+  withBusy(this, async () => {
+    const ready = prebuilt.key === shareKey() && prebuilt.pdf && prebuilt.pdf[0];
+    const pdf = ready ? prebuilt.pdf[0] : await buildPdfFile((i, n) => { this.textContent = `⏳ Preparing PDF… (page ${i} of ${n})`; });
+    await downloadAll([pdf]);
+    sendStatus("PDF saved to your Downloads (" + (pdf.size / 1048576).toFixed(1) + " MB). Attach it to your email.");
+  });
+});
 
 function openMailto() {
   const to = "";

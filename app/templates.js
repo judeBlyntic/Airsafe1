@@ -1276,6 +1276,13 @@ function makeSwms(c) {
         { type: "grid", key: "g2", tall: true, title: "Emergency procedures", caption: "One line per bullet. Add a row for each emergency scenario. Switch this section off (top right) to leave it out.",
           cols: [{ h: "Emergency Scenario", w: 18 }, { h: "Immediate Actions", w: 31 }, { h: "Follow-Up Procedures", w: 31 }, { h: "Additional Notes for Solo Workers", w: 20 }],
           rows: (c.emergency && c.emergency.length) ? c.emergency : [["", "", "", ""]] }
+      ] },
+      { id: "s4", title: "SIGN-IN TABLE (last page)", unnumbered: true, blocks: [
+        { type: "sub", text: "First row of the table is filled in for you, with your saved signature" },
+        F("signName", "Name", { def: "Ahmad Shendi" }),
+        F("signCompany", "Company", { def: "AirSafe Environmental Solutions Ltd" }),
+        F("signDate", "Date (change it if needed)", { fieldType: "date", def: (() => { const d = new Date(), p = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); })() }),
+        F("signExtraRows", "Blank rows for other people to sign (choose 0 if it is only you)", { fieldType: "select", options: ["0", "1", "2", "3", "4", "5", "6", "7", "8"], def: "6" })
       ] }
     ]
   };

@@ -1310,3 +1310,6 @@ body.plain-tpl .review-doc[data-fmt="A"] .ca-toc b { font-weight: 400; min-width
 .report-tile { padding-bottom: 38px; }
 
 .fixed-tag{font-size:11px;font-weight:600;color:#6b7280;background:#eef0f3;border-radius:8px;padding:2px 8px;margin-left:10px;vertical-align:middle;letter-spacing:0;text-transform:none}
+
+.sw-sign .sw-first td{vertical-align:middle;height:38px}
+.sw-sigimg{height:30px;width:auto;display:block}
